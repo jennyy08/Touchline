@@ -6,7 +6,7 @@ import json
 import os
 import threading
 import uuid
-from fastapi import FastAPI, File, HTTPException, UploadFile, Form
+from fastapi import FastAPI, File, HTTPException, UploadFile, Form, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from .pipeline import analyze
@@ -90,14 +90,24 @@ def run_job(job_id, source, drill_setup=None, drill="juggling"):
 def schedule_next_locked():
     """Call with lock held. The executor serializes all CV work, including live."""
     global busy, active_job_id
-    if busy or live_active or not pending:
-        return
-    job_id = pending.popleft()
-    state = jobs[job_id]
-    setup = DrillSetup.model_validate(state["setup"]) if state.get("setup") else None
-    busy = True
-    active_job_id = job_id
-    executor.submit(run_job, job_id, media().restore_source(job_id), setup, state["drill"])
+    while not busy and not live_active and pending:
+        job_id = pending.popleft()
+        state = jobs[job_id]
+        try:
+            setup = DrillSetup.model_validate(state["setup"]) if state.get("setup") else None
+            source = media().restore_source(job_id)
+            if not source.is_file():
+                raise ValueError("The source video is missing. Upload it again.")
+            busy = True
+            active_job_id = job_id
+            executor.submit(run_job, job_id, source, setup, state["drill"])
+            return
+        except Exception as exc:
+            busy = False
+            active_job_id = None
+            state.update(stage="error", error=str(exc))
+            job_store.save(JOB_ROOT, state)
+            logger.exception("Could not start queued job", extra={"job_id": job_id, "stage": "error"})
 
 
 def claim_analysis():
@@ -228,6 +238,30 @@ def retry(job_id: str):
 @app.get("/api/jobs/{job_id}")
 def status(job_id: str):
     return get_job(job_id)
+
+
+@app.get("/api/jobs")
+def list_jobs(limit: int = Query(default=50, ge=1, le=100)):
+    with lock:
+        recent = sorted(jobs.values(), key=lambda state: state.get("updated_at", ""), reverse=True)
+        return {"jobs": [dict(state) for state in recent[:limit]]}
+
+
+@app.delete("/api/jobs/{job_id}", status_code=204)
+def delete_job(job_id: str):
+    try:
+        job_store.folder(JOB_ROOT, job_id)  # Validate before any filesystem operation.
+    except ValueError:
+        raise HTTPException(404, "Job not found.")
+    with lock:
+        state = jobs.get(job_id) or job_store.load(JOB_ROOT, job_id)
+        if state is None:
+            raise HTTPException(404, "Job not found.")
+        if state["stage"] not in job_store.TERMINAL or active_job_id == job_id:
+            raise HTTPException(409, "Wait for the job to finish before deleting it.")
+        media().delete(job_id)
+        jobs.pop(job_id, None)
+        cancel_requests.discard(job_id)
 
 
 @app.get("/api/jobs/{job_id}/result")

@@ -43,6 +43,7 @@ def test_atomic_job_storage_and_crash_recovery(tmp_path):
     scene = {'id': 'd' * 32, 'stage': 'reading_scene'}
     jobs.save(tmp_path, scene)
     assert jobs.load(tmp_path, scene['id'])['status'] == 'processing'
+    assert jobs.recover(tmp_path)[scene['id']]['status'] == 'failed'
 
 
 def test_retry_persists_result_and_rejects_duplicate(monkeypatch, tmp_path):
@@ -146,6 +147,63 @@ def test_in_flight_uploads_reserve_queue_capacity(monkeypatch):
         response = client.post('/api/jobs', files={'file': ('clip.mov', b'video')})
         assert response.status_code == 429
     assert api.uploads_in_progress == api.MAX_PENDING
+
+
+def test_finished_job_can_be_listed_and_deleted(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, 'JOB_ROOT', tmp_path)
+    identifier = 'e' * 32
+    state = {'id': identifier, 'name': 'clip.mov', 'stage': 'complete', 'frames': 5}
+    jobs.save(tmp_path, state)
+    (tmp_path / identifier / 'source.video').write_bytes(b'source')
+    (tmp_path / identifier / 'result.json').write_text('{}')
+    (tmp_path / identifier / 'playback.mp4').write_bytes(b'video')
+    monkeypatch.setattr(api, 'jobs', {identifier: state})
+    monkeypatch.setattr(api, 'active_job_id', None)
+    with TestClient(api.app) as client:
+        assert client.get('/api/jobs').json()['jobs'][0]['id'] == identifier
+        assert client.delete(f'/api/jobs/{identifier}').status_code == 204
+        assert client.get(f'/api/jobs/{identifier}').status_code == 404
+        assert client.delete(f'/api/jobs/{identifier}').status_code == 404
+    assert not (tmp_path / identifier).exists()
+
+
+def test_active_job_cannot_be_deleted(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, 'JOB_ROOT', tmp_path)
+    identifier = 'f' * 32
+    state = {'id': identifier, 'stage': 'analyzing'}
+    jobs.save(tmp_path, state)
+    monkeypatch.setattr(api, 'jobs', {identifier: state})
+    monkeypatch.setattr(api, 'active_job_id', identifier)
+    with TestClient(api.app) as client:
+        assert client.delete(f'/api/jobs/{identifier}').status_code == 409
+        assert client.delete('/api/jobs/not-a-job-id').status_code == 404
+    assert (tmp_path / identifier / 'job.json').exists()
+
+
+def test_missing_source_does_not_stall_next_queued_job(monkeypatch, tmp_path):
+    bad_id, good_id = '1' * 32, '2' * 32
+    bad = {'id': bad_id, 'stage': 'queued', 'drill': 'juggling', 'setup': None}
+    good = {'id': good_id, 'stage': 'queued', 'drill': 'juggling', 'setup': None}
+    jobs.save(tmp_path, bad)
+    jobs.save(tmp_path, good)
+    (tmp_path / good_id / 'source.video').write_bytes(b'video')
+    monkeypatch.setattr(api, 'JOB_ROOT', tmp_path)
+    monkeypatch.setattr(api, 'jobs', {bad_id: bad, good_id: good})
+    monkeypatch.setattr(api, 'busy', False)
+    monkeypatch.setattr(api, 'live_active', False)
+    monkeypatch.setattr(api, 'active_job_id', None)
+    monkeypatch.setattr(api, 'pending', deque([bad_id, good_id]))
+
+    def analyze(source, output, models, progress, **options):
+        (output / 'result.json').write_text('{}')
+        (output / 'playback.mp4').write_bytes(b'video')
+
+    monkeypatch.setattr(api, 'analyze', analyze)
+    with TestClient(api.app) as client:
+        with api.lock:
+            api.schedule_next_locked()
+        assert wait_stage(client, bad_id, 'error')['status'] == 'failed'
+        assert wait_stage(client, good_id, 'complete')['status'] == 'completed'
 
 
 def test_count_only_evaluation_never_invents_event_metrics():

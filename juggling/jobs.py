@@ -6,11 +6,12 @@ queue: run one Uvicorn worker for this local application.
 """
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
-ACTIVE = {"queued", "loading_models", "analyzing", "counting"}
+ACTIVE = {"queued", "loading_models", "reading_scene", "analyzing", "counting"}
 TERMINAL = {"complete", "error", "cancelled"}
 STATUS = {"queued": "queued", "loading_models": "processing", "reading_scene": "processing",
           "analyzing": "processing",
@@ -26,6 +27,9 @@ def folder(root: Path, job_id: str) -> Path:
 
 def save(root: Path, state: dict) -> None:
     state["status"] = STATUS[state["stage"]]
+    now = datetime.now(timezone.utc).isoformat()
+    state.setdefault("created_at", now)
+    state["updated_at"] = now
     target = folder(root, state["id"])
     target.mkdir(parents=True, exist_ok=True)
     path = target / "job.json"

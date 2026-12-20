@@ -77,7 +77,7 @@ are lower than the offline audio-assisted counts; do not treat them as equivalen
 
 For the supplied clip, import `validation/manual-review.json` to inspect the independent visual reference. It is approximate, agent-authored, and not yet certified by the player. You can correct it in the same UI.
 
-Playback is a silent H.264 copy; original audio is not retained. Uploads, playback files, results, and job metadata persist under `.runtime/jobs` by default. Completed jobs can be reopened after restarting the server. An interrupted job becomes failed with an explicit retry option; its original source stays on disk. Browser review exports remain separate from automatic results. Delete old job folders manually when you no longer need them; there is no automatic retention policy. CLI output stays in the directory you specify.
+Playback is a silent H.264 copy; original audio is not retained. Uploads, playback files, results, and job metadata persist under `.runtime/jobs` by default. Completed jobs can be reopened after restarting the server. An interrupted job becomes failed with an explicit retry option; its original source stays on disk. Browser review exports remain separate from automatic results. List saved jobs with `GET /api/jobs` and delete a finished job with `DELETE /api/jobs/{id}` when you no longer need it; there is no automatic retention policy. CLI output stays in the directory you specify.
 
 ## Development and tests
 

@@ -5,6 +5,7 @@ publish outputs after success, and cache playback for FileResponse. Job metadata
 is a separate concern in jobs.py (or a future relational store).
 """
 from pathlib import Path
+import shutil
 from typing import Protocol
 from .jobs import folder
 
@@ -18,6 +19,7 @@ class MediaStore(Protocol):
     def read_result(self, job_id: str) -> str: ...
     def playback(self, job_id: str) -> Path: ...
     def has_outputs(self, job_id: str) -> bool: ...
+    def delete(self, job_id: str) -> None: ...
 
 
 class LocalMediaStore:
@@ -49,3 +51,6 @@ class LocalMediaStore:
 
     def has_outputs(self, job_id: str) -> bool:
         return (self.workspace(job_id) / 'result.json').is_file() and self.playback(job_id).is_file()
+
+    def delete(self, job_id: str) -> None:
+        shutil.rmtree(self.workspace(job_id))
