@@ -66,6 +66,10 @@ def run_job(job_id, source, drill_setup=None, drill="juggling"):
         analyze(source, media().workspace(job_id), ROOT / "models", progress=progress, **options)
         if not media().has_outputs(job_id):
             raise RuntimeError("Analysis returned without its result or playback file.")
+        try:
+            json.loads(media().read_result(job_id))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError("Analysis produced an unreadable result. Retry this job.") from exc
         media().publish(job_id)
         progress(stage="complete")
     except JobCancelled:
@@ -268,14 +272,35 @@ def delete_job(job_id: str):
 def result(job_id: str):
     if get_job(job_id)["stage"] != "complete":
         raise HTTPException(409, "The analysis is not complete.")
-    return json.loads(media().read_result(job_id))
+    try:
+        return json.loads(media().read_result(job_id))
+    except (OSError, json.JSONDecodeError):
+        invalidate_job(job_id, "Saved analysis is unreadable. Retry this job.")
 
 
 @app.get("/api/jobs/{job_id}/video")
 def video(job_id: str):
     if get_job(job_id)["stage"] != "complete":
         raise HTTPException(409, "Playback is available after analysis completes.")
-    return FileResponse(media().playback(job_id), media_type="video/mp4")
+    playback = media().playback(job_id)
+    try:
+        valid = playback.is_file() and playback.stat().st_size > 0
+    except OSError:
+        valid = False
+    if not valid:
+        invalidate_job(job_id, "Saved playback is missing. Retry this job.")
+    return FileResponse(playback, media_type="video/mp4")
+
+
+def invalidate_job(job_id: str, message: str):
+    with lock:
+        state = jobs.get(job_id) or job_store.load(JOB_ROOT, job_id)
+        if state is None:
+            raise HTTPException(404, "Job not found.")
+        state.update(stage="error", error=message)
+        jobs[job_id] = state
+        job_store.save(JOB_ROOT, state)
+    raise HTTPException(409, message)
 
 
 @app.get("/api/health")

@@ -206,6 +206,47 @@ def test_missing_source_does_not_stall_next_queued_job(monkeypatch, tmp_path):
         assert wait_stage(client, good_id, 'complete')['status'] == 'completed'
 
 
+def test_invalid_analysis_output_never_becomes_complete(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, 'JOB_ROOT', tmp_path)
+    monkeypatch.setattr(api, 'jobs', {})
+    monkeypatch.setattr(api, 'busy', False)
+    monkeypatch.setattr(api, 'active_job_id', None)
+    monkeypatch.setattr(api, 'live_active', False)
+    monkeypatch.setattr(api, 'pending', deque())
+
+    def invalid_output(source, output, models, progress, **options):
+        (output / 'result.json').write_text('{bad json')
+        (output / 'playback.mp4').write_bytes(b'video')
+
+    monkeypatch.setattr(api, 'analyze', invalid_output)
+    with TestClient(api.app) as client:
+        identifier = client.post('/api/jobs', files={'file': ('clip.mov', b'video')}).json()['id']
+        state = wait_stage(client, identifier, 'error')
+        assert state['status'] == 'failed'
+        assert 'unreadable result' in state['error']
+
+
+def test_corrupted_saved_artifacts_are_retryable(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, 'JOB_ROOT', tmp_path)
+    ids = ('3' * 32, '4' * 32)
+    records = {}
+    for identifier in ids:
+        state = {'id': identifier, 'stage': 'complete', 'drill': 'juggling', 'setup': None}
+        jobs.save(tmp_path, state)
+        (tmp_path / identifier / 'source.video').write_bytes(b'source')
+        records[identifier] = state
+    (tmp_path / ids[0] / 'result.json').write_text('{bad json')
+    (tmp_path / ids[0] / 'playback.mp4').write_bytes(b'video')
+    (tmp_path / ids[1] / 'result.json').write_text('{}')
+    (tmp_path / ids[1] / 'playback.mp4').write_bytes(b'')
+    monkeypatch.setattr(api, 'jobs', records)
+    with TestClient(api.app) as client:
+        assert client.get(f'/api/jobs/{ids[0]}/result').status_code == 409
+        assert client.get(f'/api/jobs/{ids[1]}/video').status_code == 409
+        assert all(client.get(f'/api/jobs/{identifier}').json()['status'] == 'failed'
+                   for identifier in ids)
+
+
 def test_count_only_evaluation_never_invents_event_metrics():
     result = {'estimated_count': 27, 'video': {'sha256': 'clip'}}
     report = evaluate_clip(result, {'video_sha256': 'clip', 'expected_count': 31}, 'toe_taps')

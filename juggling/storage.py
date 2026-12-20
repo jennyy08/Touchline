@@ -50,7 +50,10 @@ class LocalMediaStore:
         return self.workspace(job_id) / 'playback.mp4'
 
     def has_outputs(self, job_id: str) -> bool:
-        return (self.workspace(job_id) / 'result.json').is_file() and self.playback(job_id).is_file()
+        result = self.workspace(job_id) / 'result.json'
+        playback = self.playback(job_id)
+        return (result.is_file() and result.stat().st_size > 0 and
+                playback.is_file() and playback.stat().st_size > 0)
 
     def delete(self, job_id: str) -> None:
         shutil.rmtree(self.workspace(job_id))
