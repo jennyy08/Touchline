@@ -78,6 +78,32 @@ The three other player-counted juggling clips have no event timestamps. Their st
 
 ## Tests and limits
 
-On a clean checkout of this branch: 159 backend tests passed, 23 frontend tests passed, and Vite production build passed. Focused new tests cover durable job recovery, retry, duplicate rejection, active and queued cancellation, environment-limit validation, and count-only evaluation. `docker compose config --quiet` passed. The original working tree has additional uncommitted close-control tests (165 backend, 24 frontend), which are intentionally excluded from these branch totals. GitHub Actions CI and the full Docker image have not been run remotely.
+On a clean checkout of this branch: 159 backend tests passed, 23 frontend tests passed, and Vite production build passed. Focused new tests cover durable job recovery, retry, duplicate rejection, active and queued cancellation, environment-limit validation, and count-only evaluation. A real 60-frame excerpt was uploaded through FastAPI: it returned 202 immediately, completed all 60 frames, returned a result with 2 estimated events, and served a 759,282-byte playback MP4 with HTTP 200. `docker compose config --quiet` passed. The original working tree has additional uncommitted close-control tests (165 backend, 24 frontend), which are intentionally excluded from these branch totals. GitHub Actions CI and the full Docker image have not been run remotely.
 
 The current upload app still uses one local worker. Retry and cancel are available at `POST /api/jobs/{id}/retry` and `/cancel`; the juggling progress screen includes a cancel control. Jobs persist under `.runtime/jobs` across restarts. A server crash marks interrupted jobs failed and leaves their source for retry. The full source clips and model weights remain outside Git.
+
+## Local setup
+
+The standard Python/Node setup and exact model download sources are in `README.md`. After downloading weights to `models/`, run the app with one worker:
+
+```sh
+.venv/bin/python -m uvicorn juggling.api:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Optional Docker Compose uses the same local weights mounted read-only and binds the browser port to `127.0.0.1`. It has only been syntax-checked here:
+
+```sh
+docker compose build
+docker compose up
+```
+
+Job files go to `.runtime/jobs` by default. Set `TOUCHLINE_JOB_DIR` to an absolute writable path to move them. `TOUCHLINE_MAX_UPLOAD_MB` (default 250), `TOUCHLINE_MAX_DURATION_SECONDS` (180), `TOUCHLINE_MAX_PIXELS` (8,294,400), `TOUCHLINE_MAX_FRAMES` (12,000), and `TOUCHLINE_MAX_PENDING_JOBS` (4) are positive integers validated at startup or analysis start. `GET /api/health` reports process liveness; `GET /api/ready` returns 503 and names missing weights when the default model set is unavailable. Restart the server after changing model weights so the one-worker cache is cleared.
+
+## Walkthrough for explaining the implementation
+
+1. **Upload and durability.** `api.py` checks the upload extension and size, writes the source under a random job ID, saves an atomic `job.json`, and returns 202. One executor processes jobs in order. Progress callbacks update in-memory state and periodically persist it. Restart recovery marks unfinished jobs retryable, while a cancellation flag is checked between frames. A retry increments the attempt number and removes partial outputs before running again.
+2. **Vision pipeline.** `video.py` yields upright frames with presentation timestamps. `detection.py` finds candidate balls; `pose.py` and `feet.py` supply body/foot landmarks. `tracking.py` associates detections over time and distinguishes observed, predicted, and lost samples. The counting modules use observed ball motion and spatial support, not just a detector hit in one frame. Hidden contacts can remain uncertain. The pipeline also writes a seekable MP4 and result JSON for synchronized overlays.
+3. **Performance.** `performance.py` times model loading, detection, pose, tracking, encoding, and counting. Caching the model objects removes most repeat initialization cost, but the measured pose and detector passes still dominate per-frame runtime. The benchmark compares the exact output signature before treating speed as a benefit.
+4. **Evaluation.** `evaluation.py` matches predicted and labeled timestamps one to one within a tolerance. The manifest runner aggregates count MAE across clips and event precision/recall/F1 only where event timestamps exist. A player-reported total is useful for count error but cannot identify which touch was missed or spuriously counted. The review UI keeps manual corrections separate from the automatic result.
+
+The strongest engineering trade-off to discuss is why this branch uses a bounded, durable local queue and file storage now, while documenting the limits that would justify Redis, a worker process, PostgreSQL, and blob storage later. The strongest computer-vision lesson is that tracking, temporal evidence, and explicit uncertainty matter more than a single-frame detector score.
