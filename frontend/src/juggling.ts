@@ -16,6 +16,7 @@ document.querySelector("#app")!.innerHTML = layout;
 let result: Result | null = null,
   review: Review | null = null;
 let activeJobId: string | null = null;
+let retryableJobId: string | null = null;
 const player = new AnnotatedPlayer(
   $("video"),
   $("overlay"),
@@ -23,7 +24,14 @@ const player = new AnnotatedPlayer(
 );
 const video = $<HTMLVideoElement>("video");
 const error = (message: string) => {
-  $("error").textContent = message;
+  $("error").replaceChildren(document.createTextNode(message));
+  if (retryableJobId) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Retry saved video";
+    button.onclick = retryJob;
+    $("error").append(button);
+  }
   $("error").hidden = false;
 };
 const clearError = () => {
@@ -285,6 +293,7 @@ $("choose").onclick = () => $<HTMLInputElement>("upload").click();
 $<HTMLInputElement>("upload").onchange = async () => {
   const file = $<HTMLInputElement>("upload").files?.[0];
   if (!file) return;
+  retryableJobId = null;
   clearError();
   if (file.size > 250 * 1024 * 1024) {
     error("Video exceeds 250 MB. Trim or compress it first.");
@@ -330,12 +339,39 @@ async function followJob(id: string) {
     if (state.total)
       bar.value = Math.min(99, (state.frames / state.total) * 100);
     else bar.removeAttribute("value");
-    if (state.stage === "error" || state.stage === "cancelled") throw new Error(state.error);
+    if (state.stage === "error" || state.stage === "cancelled") {
+      retryableJobId = id;
+      throw new Error(state.error);
+    }
     if (state.stage === "complete") {
-      showResult(await request(`/api/jobs/${id}/result`), id);
+      try {
+        showResult(await request(`/api/jobs/${id}/result`), id);
+        retryableJobId = null;
+      } catch (e) {
+        const latest = await request(`/api/jobs/${id}`);
+        if (latest.status === "failed") retryableJobId = id;
+        throw e;
+      }
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+}
+async function retryJob() {
+  const id = retryableJobId;
+  if (!id) return;
+  clearError();
+  $("progress-panel").hidden = false;
+  $<HTMLButtonElement>("choose").disabled = true;
+  try {
+    await request(`/api/jobs/${id}/retry`, { method: "POST" });
+    retryableJobId = null;
+    await followJob(id);
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+  } finally {
+    $("progress-panel").hidden = true;
+    $<HTMLButtonElement>("choose").disabled = false;
   }
 }
 $<HTMLButtonElement>("cancel-job").onclick = async () => {
