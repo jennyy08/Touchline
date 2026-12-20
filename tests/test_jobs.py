@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from juggling import api, jobs
 from juggling.evaluation import evaluate_clip, summarize_clips
 from juggling.limits import Limits
+from juggling.storage import LocalMediaStore
 
 
 def wait_stage(client, job_id, stage):
@@ -145,3 +146,16 @@ def test_environment_limits_are_validated(monkeypatch):
     monkeypatch.setenv('TOUCHLINE_MAX_DURATION_SECONDS', 'not-a-number')
     with pytest.raises(ValueError, match='TOUCHLINE_MAX_DURATION_SECONDS'):
         Limits.from_env()
+
+
+def test_local_media_store_keeps_source_when_retrying(tmp_path):
+    store = LocalMediaStore(tmp_path)
+    identifier = 'c' * 32
+    store.workspace(identifier).mkdir()
+    store.source(identifier).write_bytes(b'original')
+    (store.workspace(identifier) / 'result.json').write_text('{}')
+    store.playback(identifier).write_bytes(b'video')
+    assert store.has_outputs(identifier)
+    store.clear_outputs(identifier)
+    assert not store.has_outputs(identifier)
+    assert store.restore_source(identifier).read_bytes() == b'original'

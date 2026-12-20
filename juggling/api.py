@@ -15,6 +15,7 @@ from .dribbling import DrillSetup
 from . import jobs as job_store
 from .limits import Limits
 from .logging_config import job_logger
+from .storage import LocalMediaStore
 
 ROOT = Path(__file__).resolve().parents[1]
 JOB_ROOT = Path(os.environ.get("TOUCHLINE_JOB_DIR", ROOT / ".runtime" / "jobs"))
@@ -30,6 +31,11 @@ pending = deque()
 MAX_PENDING = Limits.from_env().max_pending_jobs
 logger = job_logger()
 MAX_BYTES = Limits.from_env().upload_mb * 1024 * 1024
+
+
+def media():
+    # Construct per call so tests and local configuration can switch JOB_ROOT.
+    return LocalMediaStore(JOB_ROOT)
 
 
 class JobCancelled(Exception):
@@ -51,14 +57,14 @@ def run_job(job_id, source, drill_setup=None, drill="juggling"):
     try:
         progress(stage="loading_models")
         # A retry must not inherit partial artifacts from its previous attempt.
-        (JOB_ROOT / job_id / "result.json").unlink(missing_ok=True)
-        (JOB_ROOT / job_id / "playback.mp4").unlink(missing_ok=True)
+        media().clear_outputs(job_id)
         options = {"drill": drill}
         if drill_setup is not None:
             options["drill_setup"] = drill_setup
-        analyze(source, JOB_ROOT / job_id, ROOT / "models", progress=progress, **options)
-        if not (JOB_ROOT / job_id / "result.json").is_file() or not (JOB_ROOT / job_id / "playback.mp4").is_file():
+        analyze(source, media().workspace(job_id), ROOT / "models", progress=progress, **options)
+        if not media().has_outputs(job_id):
             raise RuntimeError("Analysis returned without its result or playback file.")
+        media().publish(job_id)
         progress(stage="complete")
     except JobCancelled:
         with lock:
@@ -89,7 +95,7 @@ def schedule_next_locked():
     setup = DrillSetup.model_validate(state["setup"]) if state.get("setup") else None
     busy = True
     active_job_id = job_id
-    executor.submit(run_job, job_id, JOB_ROOT / job_id / "source.video", setup, state["drill"])
+    executor.submit(run_job, job_id, media().restore_source(job_id), setup, state["drill"])
 
 
 def claim_analysis():
@@ -131,9 +137,9 @@ async def create_job(file: UploadFile = File(...), drill: str = Form("juggling")
         if len(pending) >= MAX_PENDING:
             raise HTTPException(429, "The local job queue is full. Try again after a job finishes.")
     job_id = uuid.uuid4().hex
-    folder = JOB_ROOT / job_id
+    folder = media().workspace(job_id)
     folder.mkdir()
-    source = folder / "source.video"
+    source = media().source(job_id)
     size = 0
     try:
         with source.open("wb") as target:
@@ -200,7 +206,7 @@ def retry(job_id: str):
             raise HTTPException(409, "A live session is running. Stop it before retrying.")
         if len(pending) >= MAX_PENDING:
             raise HTTPException(429, "The local job queue is full. Try again later.")
-        source = JOB_ROOT / job_id / "source.video"
+        source = media().restore_source(job_id)
         if not source.is_file():
             raise HTTPException(410, "The source video is missing. Upload it again.")
         setup = DrillSetup.model_validate(state["setup"]) if state.get("setup") else None
@@ -222,14 +228,14 @@ def status(job_id: str):
 def result(job_id: str):
     if get_job(job_id)["stage"] != "complete":
         raise HTTPException(409, "The analysis is not complete.")
-    return json.loads((JOB_ROOT / job_id / "result.json").read_text())
+    return json.loads(media().read_result(job_id))
 
 
 @app.get("/api/jobs/{job_id}/video")
 def video(job_id: str):
     if get_job(job_id)["stage"] != "complete":
         raise HTTPException(409, "Playback is available after analysis completes.")
-    return FileResponse(JOB_ROOT / job_id / "playback.mp4", media_type="video/mp4")
+    return FileResponse(media().playback(job_id), media_type="video/mp4")
 
 
 @app.get("/api/health")
