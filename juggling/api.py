@@ -28,6 +28,7 @@ busy = False
 live_active = False
 active_job_id = None
 pending = deque()
+uploads_in_progress = 0
 MAX_PENDING = Limits.from_env().max_pending_jobs
 logger = job_logger()
 MAX_BYTES = Limits.from_env().upload_mb * 1024 * 1024
@@ -102,7 +103,7 @@ def schedule_next_locked():
 def claim_analysis():
     global busy, live_active
     with lock:
-        if busy or pending:
+        if busy or pending or uploads_in_progress:
             return False
         busy = True
         live_active = True
@@ -119,6 +120,7 @@ def release_analysis():
 
 @app.post("/api/jobs", status_code=202)
 async def create_job(file: UploadFile = File(...), drill: str = Form("juggling"), setup: str = Form("{}")):
+    global uploads_in_progress
     if drill not in ("juggling", "side_to_side", "toe_taps"):
         await file.close()
         raise HTTPException(422, "Unknown drill.")
@@ -135,14 +137,15 @@ async def create_job(file: UploadFile = File(...), drill: str = Form("juggling")
     with lock:
         if live_active or (busy and active_job_id is None):
             raise HTTPException(409, "A live session is running. Stop it before uploading.")
-        if len(pending) >= MAX_PENDING:
+        if len(pending) + uploads_in_progress >= MAX_PENDING:
             raise HTTPException(429, "The local job queue is full. Try again after a job finishes.")
+        uploads_in_progress += 1
     job_id = uuid.uuid4().hex
     folder = media().workspace(job_id)
-    folder.mkdir()
     source = media().source(job_id)
     size = 0
     try:
+        folder.mkdir()
         with source.open("wb") as target:
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
@@ -162,6 +165,8 @@ async def create_job(file: UploadFile = File(...), drill: str = Form("juggling")
         source.unlink(missing_ok=True)
         raise
     finally:
+        with lock:
+            uploads_in_progress -= 1
         await file.close()
     return {"id": job_id}
 
@@ -205,7 +210,7 @@ def retry(job_id: str):
             raise HTTPException(409, "Only failed or cancelled jobs can be retried.")
         if live_active or (busy and active_job_id is None):
             raise HTTPException(409, "A live session is running. Stop it before retrying.")
-        if len(pending) >= MAX_PENDING:
+        if len(pending) + uploads_in_progress >= MAX_PENDING:
             raise HTTPException(429, "The local job queue is full. Try again later.")
         source = media().restore_source(job_id)
         if not source.is_file():

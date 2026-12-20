@@ -137,6 +137,17 @@ def test_second_upload_waits_and_can_be_cancelled(monkeypatch, tmp_path):
         assert calls == [first]
 
 
+def test_in_flight_uploads_reserve_queue_capacity(monkeypatch):
+    monkeypatch.setattr(api, 'uploads_in_progress', api.MAX_PENDING)
+    monkeypatch.setattr(api, 'busy', False)
+    monkeypatch.setattr(api, 'live_active', False)
+    monkeypatch.setattr(api, 'pending', deque())
+    with TestClient(api.app) as client:
+        response = client.post('/api/jobs', files={'file': ('clip.mov', b'video')})
+        assert response.status_code == 429
+    assert api.uploads_in_progress == api.MAX_PENDING
+
+
 def test_count_only_evaluation_never_invents_event_metrics():
     result = {'estimated_count': 27, 'video': {'sha256': 'clip'}}
     report = evaluate_clip(result, {'video_sha256': 'clip', 'expected_count': 31}, 'toe_taps')
