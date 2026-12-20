@@ -9,6 +9,9 @@ from juggling import api, jobs
 from juggling.evaluation import evaluate_clip, summarize_clips
 from juggling.limits import Limits
 from juggling.storage import LocalMediaStore
+from juggling.video import Frame, PlaybackWriter
+from juggling.pipeline import analyze
+import numpy as np
 
 
 def wait_stage(client, job_id, stage):
@@ -159,3 +162,23 @@ def test_local_media_store_keeps_source_when_retrying(tmp_path):
     store.clear_outputs(identifier)
     assert not store.has_outputs(identifier)
     assert store.restore_source(identifier).read_bytes() == b'original'
+
+
+def test_readiness_names_missing_models(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, 'ROOT', tmp_path)
+    with TestClient(api.app) as client:
+        assert client.get('/api/health').json()['ok'] is True
+        response = client.get('/api/ready')
+        assert response.status_code == 503
+        assert 'yolo11s.pt' in response.json()['detail']['missing_models']
+
+
+def test_pixel_limit_rejects_before_loading_models(monkeypatch, tmp_path):
+    path = tmp_path / 'small.mp4'
+    writer = PlaybackWriter(path, 100, 100)
+    for index in range(5):
+        writer.write(Frame(index, index / 30, np.zeros((100, 100, 3), dtype=np.uint8)))
+    writer.close()
+    monkeypatch.setenv('TOUCHLINE_MAX_PIXELS', '1000')
+    with pytest.raises(ValueError, match='resolution exceeds'):
+        analyze(path, tmp_path / 'out', tmp_path / 'missing-models')
