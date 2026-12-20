@@ -69,7 +69,7 @@ are lower than the offline audio-assisted counts; do not treat them as equivalen
 ## Using the upload app
 
 1. Choose one MOV/MP4 video with one player and one ball. Limit: 250 MB and 3 minutes. A stationary camera with the ball and feet visible works best.
-2. Wait for local model loading, frame processing, and contact analysis. One job runs at a time.
+2. Wait for local model loading, frame processing, and contact analysis. One job runs at a time; up to four uploads can wait in the local queue.
 3. Inspect green detector boxes, teal appearance matches, amber dashed predictions, and blue leg landmarks. “Tracking lost” means no trustworthy current ball observation. Prediction is not contact evidence.
 4. Blue outlined timeline spans and “STOPPED” rows mark where the ball was held still for a second or more (e.g. a catch). They never change the count. Click a contact or timeline marker for a short lead-in. Use playback speed and frame buttons to inspect it. Shaded timeline spans show missing observations.
 5. In **Your call**, correct times, select touch/floor/pickup/hand/uncertain, delete events, or add one at the playhead. Only `touch` contributes to this separate count. An initial copy of automatic events is **not** a completed human review.
@@ -77,7 +77,7 @@ are lower than the offline audio-assisted counts; do not treat them as equivalen
 
 For the supplied clip, import `validation/manual-review.json` to inspect the independent visual reference. It is approximate, agent-authored, and not yet certified by the player. You can correct it in the same UI.
 
-Playback is a silent H.264 copy; original audio is not retained. Original uploads and playback files live under a new OS temporary directory (`juggle-lab-*`) per server process. Jobs are unavailable after restarting the server. Browser review exports remain usable after re-uploading the identical original file. Temporary files are removed at normal server exit; a crash may leave a directory for OS cleanup. CLI output stays in the directory you specify.
+Playback is a silent H.264 copy; original audio is not retained. Uploads, playback files, results, and job metadata persist under `.runtime/jobs` by default. Completed jobs can be reopened after restarting the server. An interrupted job becomes failed with an explicit retry option; its original source stays on disk. Browser review exports remain separate from automatic results. Delete old job folders manually when you no longer need them; there is no automatic retention policy. CLI output stays in the directory you specify.
 
 ## Development and tests
 
@@ -119,9 +119,11 @@ Only evaluate against a reference for the **same video**. The evaluator checks t
 - **Invalid video / no frames:** re-export to H.264 MP4. The original MOV's nominal frame count may differ from its decoded frame count; the app uses actual decoded timestamps.
 - **Slow processing:** CPU inference is not real time. Trim the clip. See the report for this machine's measured runtime.
 - **Zero/low count:** inspect gaps and candidate reasons. A low estimate does not establish that you made few touches.
-- **Job not found after restart:** upload the original clip again, then import your saved review.
+- **Interrupted job after restart:** retry with `POST /api/jobs/{id}/retry`, or upload the original clip again. Save your review JSON separately.
 
 [Architecture and learning guide](ARCHITECTURE.md) · [Validation results](validation/RESULTS.md)
+
+[Engineering audit and plan](ENGINEERING_AUDIT.md) · [Measured benchmark, evaluation, and local setup](ENGINEERING_RESULTS.md)
 
 Additional footage: [three player-counted clips and tracking-loss findings](validation/additional-clips/README.md). These use supplied totals, not event-level reference labels.
 
