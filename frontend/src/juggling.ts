@@ -15,6 +15,7 @@ const $ = <T extends HTMLElement>(id: string) =>
 document.querySelector("#app")!.innerHTML = layout;
 let result: Result | null = null,
   review: Review | null = null;
+let activeJobId: string | null = null;
 const player = new AnnotatedPlayer(
   $("video"),
   $("overlay"),
@@ -310,6 +311,7 @@ $<HTMLInputElement>("upload").onchange = async () => {
   }
 };
 async function followJob(id: string) {
+  activeJobId = id;
   for (;;) {
     const state = await request(`/api/jobs/${id}`);
     $("progress-label").textContent =
@@ -328,7 +330,7 @@ async function followJob(id: string) {
     if (state.total)
       bar.value = Math.min(99, (state.frames / state.total) * 100);
     else bar.removeAttribute("value");
-    if (state.stage === "error") throw new Error(state.error);
+    if (state.stage === "error" || state.stage === "cancelled") throw new Error(state.error);
     if (state.stage === "complete") {
       showResult(await request(`/api/jobs/${id}/result`), id);
       return;
@@ -336,6 +338,18 @@ async function followJob(id: string) {
     await new Promise((resolve) => setTimeout(resolve, 700));
   }
 }
+$<HTMLButtonElement>("cancel-job").onclick = async () => {
+  if (!activeJobId) return;
+  $<HTMLButtonElement>("cancel-job").disabled = true;
+  try {
+    await request(`/api/jobs/${activeJobId}/cancel`, { method: "POST" });
+    $("progress-label").textContent = "Cancelling after the current frame…";
+  } catch (e) {
+    error(e instanceof Error ? e.message : String(e));
+  } finally {
+    $<HTMLButtonElement>("cancel-job").disabled = false;
+  }
+};
 $("previous").onclick = () => player.step(-1);
 $("next").onclick = () => player.step(1);
 $<HTMLSelectElement>("speed").onchange = () => {

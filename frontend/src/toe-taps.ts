@@ -178,7 +178,7 @@ async function follow(id: string) {
       bar.max = s.total;
       bar.value = s.frames;
     } else bar.removeAttribute("value");
-    if (s.stage === "error") throw new Error(s.error);
+    if (s.stage === "error" || s.stage === "cancelled") throw new Error(s.error);
     if (s.stage === "complete") {
       show(await request(`/api/jobs/${id}/result`), id);
       return;

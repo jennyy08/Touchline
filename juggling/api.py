@@ -1,11 +1,9 @@
-"""Local single-job HTTP adapter. Analysis itself does not know about HTTP."""
+"""Local single-worker HTTP adapter. Analysis itself does not know about HTTP."""
 from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from pathlib import Path
 import json
-import atexit
-import shutil
-import logging
-import tempfile
+import os
 import threading
 import uuid
 from fastapi import FastAPI, File, HTTPException, UploadFile, Form
@@ -14,66 +12,112 @@ from fastapi.staticfiles import StaticFiles
 from .pipeline import analyze
 from .config import Config
 from .dribbling import DrillSetup
+from . import jobs as job_store
+from .limits import Limits
+from .logging_config import job_logger
 
 ROOT = Path(__file__).resolve().parents[1]
-JOB_ROOT = Path(tempfile.mkdtemp(prefix="juggle-lab-"))
+JOB_ROOT = Path(os.environ.get("TOUCHLINE_JOB_DIR", ROOT / ".runtime" / "jobs"))
 app = FastAPI(title="Touchline · local juggling lab")
 executor = ThreadPoolExecutor(max_workers=1)
 lock = threading.Lock()
-jobs = {}
+jobs = job_store.recover(JOB_ROOT)
+cancel_requests = set()
 busy = False
-MAX_BYTES = 250 * 1024 * 1024
+live_active = False
+active_job_id = None
+pending = deque()
+MAX_PENDING = Limits.from_env().max_pending_jobs
+logger = job_logger()
+MAX_BYTES = Limits.from_env().upload_mb * 1024 * 1024
 
 
-def cleanup(folder=JOB_ROOT):
-    executor.shutdown(wait=True)
-    shutil.rmtree(folder, ignore_errors=True)
-
-
-atexit.register(cleanup)
+class JobCancelled(Exception):
+    pass
 
 
 def run_job(job_id, source, drill_setup=None, drill="juggling"):
-    global busy
+    global busy, active_job_id
     def progress(**state):
         with lock:
+            if job_id in cancel_requests:
+                raise JobCancelled()
+            previous_stage = jobs[job_id]["stage"]
             jobs[job_id].update(state)
+            if state.get("stage") != previous_stage or state.get("frames", 0) % 30 == 0:
+                job_store.save(JOB_ROOT, jobs[job_id])
+            if state.get("stage") != previous_stage:
+                logger.info("Job stage changed", extra={"job_id": job_id, "stage": state["stage"]})
     try:
-        options = {"drill_setup": drill_setup} if drill_setup is not None else {}
-        if drill == "toe_taps":
-            options["drill"] = drill
+        progress(stage="loading_models")
+        # A retry must not inherit partial artifacts from its previous attempt.
+        (JOB_ROOT / job_id / "result.json").unlink(missing_ok=True)
+        (JOB_ROOT / job_id / "playback.mp4").unlink(missing_ok=True)
+        options = {"drill": drill}
+        if drill_setup is not None:
+            options["drill_setup"] = drill_setup
         analyze(source, JOB_ROOT / job_id, ROOT / "models", progress=progress, **options)
+        if not (JOB_ROOT / job_id / "result.json").is_file() or not (JOB_ROOT / job_id / "playback.mp4").is_file():
+            raise RuntimeError("Analysis returned without its result or playback file.")
         progress(stage="complete")
+    except JobCancelled:
+        with lock:
+            jobs[job_id].update(stage="cancelled", error="Analysis cancelled.")
+            job_store.save(JOB_ROOT, jobs[job_id])
+            logger.info("Job cancelled", extra={"job_id": job_id, "stage": "cancelled"})
     except Exception as exc:
-        logging.exception("Analysis failed")
-        progress(stage="error", error=str(exc) if isinstance(exc, ValueError) else
-                 "Analysis failed unexpectedly. Check the server terminal for details; try a shorter MP4.")
+        logger.exception("Analysis failed", extra={"job_id": job_id, "stage": "error"})
+        with lock:
+            jobs[job_id].update(stage="error", error=str(exc) if isinstance(exc, ValueError) else
+                "Analysis failed unexpectedly. Check the server terminal for details; try a shorter MP4.")
+            job_store.save(JOB_ROOT, jobs[job_id])
     finally:
         with lock:
+            cancel_requests.discard(job_id)
             busy = False
+            active_job_id = None
+            schedule_next_locked()
+
+
+def schedule_next_locked():
+    """Call with lock held. The executor serializes all CV work, including live."""
+    global busy, active_job_id
+    if busy or live_active or not pending:
+        return
+    job_id = pending.popleft()
+    state = jobs[job_id]
+    setup = DrillSetup.model_validate(state["setup"]) if state.get("setup") else None
+    busy = True
+    active_job_id = job_id
+    executor.submit(run_job, job_id, JOB_ROOT / job_id / "source.video", setup, state["drill"])
 
 
 def claim_analysis():
-    global busy
+    global busy, live_active
     with lock:
-        if busy:
+        if busy or pending:
             return False
         busy = True
+        live_active = True
         return True
 
 
 def release_analysis():
-    global busy
+    global busy, live_active
     with lock:
         busy = False
+        live_active = False
+        schedule_next_locked()
 
 
 @app.post("/api/jobs", status_code=202)
 async def create_job(file: UploadFile = File(...), drill: str = Form("juggling"), setup: str = Form("{}")):
-    global busy
     if drill not in ("juggling", "side_to_side", "toe_taps"):
         await file.close()
         raise HTTPException(422, "Unknown drill.")
+    if not (file.filename or "").lower().endswith((".mov", ".mp4", ".m4v")):
+        await file.close()
+        raise HTTPException(415, "Choose a MOV or MP4 video file.")
     drill_setup = None
     if drill == "side_to_side":
         try:
@@ -81,8 +125,11 @@ async def create_job(file: UploadFile = File(...), drill: str = Form("juggling")
         except ValueError as exc:
             await file.close()
             raise HTTPException(422, f"Invalid practice setup: {exc}")
-    if not claim_analysis():
-        raise HTTPException(409, "An upload or live session is already running. Wait for it to finish.")
+    with lock:
+        if live_active or (busy and active_job_id is None):
+            raise HTTPException(409, "A live session is running. Stop it before uploading.")
+        if len(pending) >= MAX_PENDING:
+            raise HTTPException(429, "The local job queue is full. Try again after a job finishes.")
     job_id = uuid.uuid4().hex
     folder = JOB_ROOT / job_id
     folder.mkdir()
@@ -93,17 +140,19 @@ async def create_job(file: UploadFile = File(...), drill: str = Form("juggling")
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
                 if size > MAX_BYTES:
-                    raise HTTPException(413, "Video exceeds 250 MB. Trim or compress it and retry.")
+                    raise HTTPException(413, f"Video exceeds {MAX_BYTES // (1024 * 1024)} MB. Trim or compress it and retry.")
                 target.write(chunk)
         if not size:
             raise HTTPException(400, "The uploaded file is empty.")
         with lock:
-            jobs[job_id] = {"id": job_id, "name": file.filename or "Video", "stage": "queued", "frames": 0, "total": 0}
-        executor.submit(run_job, job_id, source, drill_setup, drill)
+            jobs[job_id] = {"id": job_id, "name": Path(file.filename or "Video").name,
+                            "drill": drill, "setup": drill_setup.model_dump() if drill_setup else None,
+                            "stage": "queued", "frames": 0, "total": 0, "attempt": 1}
+            job_store.save(JOB_ROOT, jobs[job_id])
+            pending.append(job_id)
+            schedule_next_locked()
     except BaseException:
         source.unlink(missing_ok=True)
-        with lock:
-            busy = False
         raise
     finally:
         await file.close()
@@ -111,11 +160,57 @@ async def create_job(file: UploadFile = File(...), drill: str = Form("juggling")
 
 
 def get_job(job_id):
+    try:
+        job_store.folder(JOB_ROOT, job_id)
+    except ValueError:
+        raise HTTPException(404, "Job not found.")
     with lock:
-        job = jobs.get(job_id)
+        job = jobs.get(job_id) or job_store.load(JOB_ROOT, job_id)
         if job is None:
-            raise HTTPException(404, "Job not found. Jobs are temporary; upload again after a server restart.")
+            raise HTTPException(404, "Job not found.")
         return dict(job)
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel(job_id: str):
+    with lock:
+        state = jobs.get(job_id)
+        if state is None:
+            raise HTTPException(404, "Job not found.")
+        if state["stage"] in job_store.TERMINAL:
+            raise HTTPException(409, "This job has already finished.")
+        if job_id in pending:
+            pending.remove(job_id)
+            state.update(stage="cancelled", error="Analysis cancelled before it started.")
+            job_store.save(JOB_ROOT, state)
+        else:
+            cancel_requests.add(job_id)
+        return {"id": job_id, "cancellation_requested": True}
+
+
+@app.post("/api/jobs/{job_id}/retry", status_code=202)
+def retry(job_id: str):
+    with lock:
+        state = jobs.get(job_id) or job_store.load(JOB_ROOT, job_id)
+        if state is None:
+            raise HTTPException(404, "Job not found.")
+        if state["stage"] not in ("error", "cancelled"):
+            raise HTTPException(409, "Only failed or cancelled jobs can be retried.")
+        if live_active or (busy and active_job_id is None):
+            raise HTTPException(409, "A live session is running. Stop it before retrying.")
+        if len(pending) >= MAX_PENDING:
+            raise HTTPException(429, "The local job queue is full. Try again later.")
+        source = JOB_ROOT / job_id / "source.video"
+        if not source.is_file():
+            raise HTTPException(410, "The source video is missing. Upload it again.")
+        setup = DrillSetup.model_validate(state["setup"]) if state.get("setup") else None
+        state.update(stage="queued", frames=0, total=0, error=None,
+                     attempt=state.get("attempt", 1) + 1)
+        jobs[job_id] = state
+        job_store.save(JOB_ROOT, state)
+        pending.append(job_id)
+        schedule_next_locked()
+    return {"id": job_id}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -139,8 +234,19 @@ def video(job_id: str):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "models_ready": all((ROOT / "models" / name).exists()
-             for name in (Config().detector, Config().pose_model))}
+    config = Config()
+    return {"ok": True, "models_ready": all((ROOT / "models" / name).is_file()
+             for name in (config.detector, config.pose_model, config.foot_model) if name)}
+
+
+@app.get("/api/ready")
+def ready():
+    config = Config()
+    missing = [name for name in (config.detector, config.pose_model, config.foot_model)
+               if name and not (ROOT / "models" / name).is_file()]
+    if missing:
+        raise HTTPException(503, {"ready": False, "missing_models": missing})
+    return {"ready": True}
 
 
 from .live_api import make_router

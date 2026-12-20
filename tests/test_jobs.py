@@ -1,0 +1,147 @@
+import json
+import threading
+import time
+from collections import deque
+
+import pytest
+from fastapi.testclient import TestClient
+from juggling import api, jobs
+from juggling.evaluation import evaluate_clip, summarize_clips
+from juggling.limits import Limits
+
+
+def wait_stage(client, job_id, stage):
+    for _ in range(100):
+        state = client.get(f'/api/jobs/{job_id}').json()
+        if state['stage'] == stage:
+            return state
+        time.sleep(.01)
+    pytest.fail(f'Job did not reach {stage}: {state}')
+
+
+def test_atomic_job_storage_and_crash_recovery(tmp_path):
+    identifier = 'a' * 32
+    state = {'id': identifier, 'stage': 'analyzing', 'frames': 12}
+    jobs.save(tmp_path, state)
+    assert jobs.load(tmp_path, identifier) == state
+    assert not (tmp_path / identifier / 'job.json.tmp').exists()
+    recovered = jobs.recover(tmp_path)
+    assert recovered[identifier]['stage'] == 'error'
+    assert 'Retry' in recovered[identifier]['error']
+    assert jobs.load(tmp_path, identifier)['stage'] == 'error'
+    with pytest.raises(ValueError, match='Invalid job ID'):
+        jobs.load(tmp_path, '../outside')
+    completed = {'id': 'b' * 32, 'stage': 'complete'}
+    jobs.save(tmp_path, completed)
+    assert jobs.recover(tmp_path)[completed['id']]['stage'] == 'error'
+
+
+def test_retry_persists_result_and_rejects_duplicate(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, 'JOB_ROOT', tmp_path)
+    monkeypatch.setattr(api, 'jobs', {})
+    monkeypatch.setattr(api, 'busy', False)
+    monkeypatch.setattr(api, 'active_job_id', None)
+    monkeypatch.setattr(api, 'live_active', False)
+    monkeypatch.setattr(api, 'pending', deque())
+    attempts = []
+
+    def analyze(source, output, models, progress, **options):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise ValueError('Bad decoder')
+        (output / 'result.json').write_text(json.dumps({'estimated_count': 2}))
+        (output / 'playback.mp4').write_bytes(b'mp4')
+        progress(stage='counting', frames=1, total=1)
+
+    monkeypatch.setattr(api, 'analyze', analyze)
+    with TestClient(api.app) as client:
+        response = client.post('/api/jobs', files={'file': ('video.mov', b'video')})
+        assert response.status_code == 202
+        identifier = response.json()['id']
+        wait_stage(client, identifier, 'error')
+        assert client.post(f'/api/jobs/{identifier}/retry').status_code == 202
+        assert client.post(f'/api/jobs/{identifier}/retry').status_code == 409
+        state = wait_stage(client, identifier, 'complete')
+        assert state['attempt'] == 2
+        assert jobs.load(tmp_path, identifier)['stage'] == 'complete'
+        assert client.get(f'/api/jobs/{identifier}/result').json()['estimated_count'] == 2
+        assert client.get('/api/jobs/../result').status_code in (404, 405)
+
+
+def test_cancel_active_job(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, 'JOB_ROOT', tmp_path)
+    monkeypatch.setattr(api, 'jobs', {})
+    monkeypatch.setattr(api, 'busy', False)
+    monkeypatch.setattr(api, 'active_job_id', None)
+    monkeypatch.setattr(api, 'live_active', False)
+    monkeypatch.setattr(api, 'pending', deque())
+    entered, release = threading.Event(), threading.Event()
+
+    def analyze(source, output, models, progress, **options):
+        entered.set()
+        assert release.wait(2)
+        progress(stage='analyzing', frames=1, total=2)
+
+    monkeypatch.setattr(api, 'analyze', analyze)
+    with TestClient(api.app) as client:
+        response = client.post('/api/jobs', files={'file': ('video.mp4', b'video')})
+        identifier = response.json()['id']
+        assert entered.wait(2)
+        assert client.post(f'/api/jobs/{identifier}/cancel').status_code == 200
+        release.set()
+        assert wait_stage(client, identifier, 'cancelled')['error'] == 'Analysis cancelled.'
+        assert jobs.load(tmp_path, identifier)['stage'] == 'cancelled'
+
+
+def test_second_upload_waits_and_can_be_cancelled(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, 'JOB_ROOT', tmp_path)
+    monkeypatch.setattr(api, 'jobs', {})
+    monkeypatch.setattr(api, 'busy', False)
+    monkeypatch.setattr(api, 'active_job_id', None)
+    monkeypatch.setattr(api, 'live_active', False)
+    monkeypatch.setattr(api, 'pending', deque())
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def analyze(source, output, models, progress, **options):
+        calls.append(source.parent.name)
+        entered.set()
+        assert release.wait(2)
+        (output / 'result.json').write_text('{}')
+        (output / 'playback.mp4').write_bytes(b'mp4')
+
+    monkeypatch.setattr(api, 'analyze', analyze)
+    with TestClient(api.app) as client:
+        first = client.post('/api/jobs', files={'file': ('first.mov', b'video')}).json()['id']
+        assert entered.wait(2)
+        second_response = client.post('/api/jobs', files={'file': ('second.mov', b'video')})
+        assert second_response.status_code == 202
+        second = second_response.json()['id']
+        assert client.get(f'/api/jobs/{second}').json()['stage'] == 'queued'
+        assert client.post(f'/api/jobs/{second}/cancel').status_code == 200
+        assert wait_stage(client, second, 'cancelled')['stage'] == 'cancelled'
+        release.set()
+        wait_stage(client, first, 'complete')
+        assert calls == [first]
+
+
+def test_count_only_evaluation_never_invents_event_metrics():
+    result = {'estimated_count': 27, 'video': {'sha256': 'clip'}}
+    report = evaluate_clip(result, {'video_sha256': 'clip', 'expected_count': 31}, 'toe_taps')
+    assert report['counting_error'] == -4
+    assert 'events' not in report
+    summary = summarize_clips([report])
+    assert summary['mean_absolute_count_error'] == 4
+    assert summary['precision'] is None and summary['f1'] is None
+    with pytest.raises(ValueError, match='different video'):
+        evaluate_clip(result, {'video_sha256': 'other', 'expected_count': 31}, 'toe_taps')
+
+
+def test_environment_limits_are_validated(monkeypatch):
+    monkeypatch.setenv('TOUCHLINE_MAX_UPLOAD_MB', '0')
+    with pytest.raises(ValueError, match='positive integer'):
+        Limits.from_env()
+    monkeypatch.setenv('TOUCHLINE_MAX_UPLOAD_MB', '10')
+    monkeypatch.setenv('TOUCHLINE_MAX_DURATION_SECONDS', 'not-a-number')
+    with pytest.raises(ValueError, match='TOUCHLINE_MAX_DURATION_SECONDS'):
+        Limits.from_env()

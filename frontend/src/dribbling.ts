@@ -312,7 +312,7 @@ async function follow(id: string) {
     const p = $<HTMLProgressElement>("progress");
     if (s.total) p.value = Math.min(99, (s.frames / s.total) * 100);
     else p.removeAttribute("value");
-    if (s.stage === "error") throw new Error(s.error);
+    if (s.stage === "error" || s.stage === "cancelled") throw new Error(s.error);
     if (s.stage === "complete") {
       show(await request(`/api/jobs/${id}/result`), id);
       return;
