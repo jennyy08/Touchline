@@ -38,16 +38,16 @@ Source: first 60 decoded frames of the supplied original juggling MOV, re-encode
 
 | Metric | Cold job | Warm job |
 | --- | ---: | ---: |
-| Wall time | 13.64 s | 11.40 s |
-| Effective processing FPS | 4.40 | 5.26 |
-| Model loading | 2.96 s | <0.01 s |
-| Ball detection | 3.91 s | 3.25 s |
-| Pose/feet | 5.48 s | 6.63 s |
-| Tracking | 0.55 s | 0.65 s |
-| Playback encoding | 0.38 s | 0.45 s |
+| Wall time | 13.50 s | 11.08 s |
+| Effective processing FPS | 4.44 | 5.42 |
+| Model loading | 1.57 s | <0.01 s |
+| Ball detection | 4.36 s | 3.35 s |
+| Pose/feet | 6.21 s | 6.25 s |
+| Tracking | 0.57 s | 0.59 s |
+| Playback encoding | 0.41 s | 0.48 s |
 | Event counting | 0.02 s | 0.02 s |
-| CPU time | 36.54 s | 37.73 s |
-| Peak process RSS | 1033 MB | 1038 MB |
+| CPU time | 38.12 s | 37.63 s |
+| Peak process RSS | 991 MB | 991 MB |
 
 Both runs counted 2 events and produced the same event timestamps/reasons and tracking-state totals. CPU time exceeds wall time because underlying inference uses multiple threads. Peak RSS is a process high-water mark, not incremental memory allocated by each job. Detection and pose times vary between runs; this two-run sample supports a model-load benefit but not a claim that the per-frame inference became faster. There is no accuracy claim from this excerpt.
 
@@ -78,6 +78,6 @@ The three other player-counted juggling clips have no event timestamps. Their st
 
 ## Tests and limits
 
-On this branch: 165 backend tests passed, 24 frontend tests passed, and Vite production build passed. Focused new tests cover durable job recovery, retry, duplicate rejection, active and queued cancellation, environment-limit validation, and count-only evaluation. `docker compose config --quiet` passed. GitHub Actions CI and the full Docker image have not been run remotely.
+On a clean checkout of this branch: 159 backend tests passed, 23 frontend tests passed, and Vite production build passed. Focused new tests cover durable job recovery, retry, duplicate rejection, active and queued cancellation, environment-limit validation, and count-only evaluation. `docker compose config --quiet` passed. The original working tree has additional uncommitted close-control tests (165 backend, 24 frontend), which are intentionally excluded from these branch totals. GitHub Actions CI and the full Docker image have not been run remotely.
 
 The current upload app still uses one local worker. Retry and cancel are available at `POST /api/jobs/{id}/retry` and `/cancel`; the juggling progress screen includes a cancel control. Jobs persist under `.runtime/jobs` across restarts. A server crash marks interrupted jobs failed and leaves their source for retry. The full source clips and model weights remain outside Git.

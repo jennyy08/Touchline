@@ -16,7 +16,7 @@ This audit covers the repository as it stood before the reliability/evaluation b
 | 1 | Upload job state and files were deleted at normal server exit. A crash lost job state. Concurrent uploads were rejected rather than queued. | Persist job records and media under `.runtime/jobs`, bound the queue, add retry/cancel, and mark interrupted jobs retryable. |
 | 1 | The old API accepted a file up to 250 MB but did not reject oversized dimensions or duration before model loading. | Validate positive environment limits and reject oversized metadata before model initialization; enforce frame/time limits while decoding. |
 | 1 | Matching totals could hide misses and extra events; count-only labels could be mistaken for event accuracy. | Add a clip manifest and separate count-only from timestamp-labeled evaluation. |
-| 2 | Model construction repeated for each upload. On a 60-frame excerpt it consumed 2.96 s of the cold run. | Cache local model objects by path, size, and modification time in the one-worker process; benchmark cold/warm outputs. |
+| 2 | Model construction repeated for each upload. On a 60-frame excerpt it consumed 1.57 s of the measured cold run. | Cache local model objects by path, size, and modification time in the one-worker process; benchmark cold/warm outputs. |
 | 2 | No phase timings, CPU time, or memory measurement were emitted per analysis. | Add lightweight timers and a reproducible cold/warm benchmark script. |
 | 2 | No CI or container recipe. | Add GitHub Actions, Dockerfile, and localhost-bound Compose configuration. |
 | 3 | One large `pipeline.py` coordinates all drill paths. `api.py` contains mutable process state. | Keep domain counters separate; extract more orchestration only when new drills or scale make it worthwhile. |
