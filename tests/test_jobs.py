@@ -28,9 +28,11 @@ def test_atomic_job_storage_and_crash_recovery(tmp_path):
     state = {'id': identifier, 'stage': 'analyzing', 'frames': 12}
     jobs.save(tmp_path, state)
     assert jobs.load(tmp_path, identifier) == state
+    assert state['status'] == 'processing'
     assert not (tmp_path / identifier / 'job.json.tmp').exists()
     recovered = jobs.recover(tmp_path)
     assert recovered[identifier]['stage'] == 'error'
+    assert recovered[identifier]['status'] == 'failed'
     assert 'Retry' in recovered[identifier]['error']
     assert jobs.load(tmp_path, identifier)['stage'] == 'error'
     with pytest.raises(ValueError, match='Invalid job ID'):
@@ -66,6 +68,7 @@ def test_retry_persists_result_and_rejects_duplicate(monkeypatch, tmp_path):
         assert client.post(f'/api/jobs/{identifier}/retry').status_code == 202
         assert client.post(f'/api/jobs/{identifier}/retry').status_code == 409
         state = wait_stage(client, identifier, 'complete')
+        assert state['status'] == 'completed'
         assert state['attempt'] == 2
         assert jobs.load(tmp_path, identifier)['stage'] == 'complete'
         assert client.get(f'/api/jobs/{identifier}/result').json()['estimated_count'] == 2
@@ -94,6 +97,7 @@ def test_cancel_active_job(monkeypatch, tmp_path):
         assert client.post(f'/api/jobs/{identifier}/cancel').status_code == 200
         release.set()
         assert wait_stage(client, identifier, 'cancelled')['error'] == 'Analysis cancelled.'
+        assert client.get(f'/api/jobs/{identifier}').json()['status'] == 'cancelled'
         assert jobs.load(tmp_path, identifier)['stage'] == 'cancelled'
 
 
@@ -122,6 +126,7 @@ def test_second_upload_waits_and_can_be_cancelled(monkeypatch, tmp_path):
         assert second_response.status_code == 202
         second = second_response.json()['id']
         assert client.get(f'/api/jobs/{second}').json()['stage'] == 'queued'
+        assert client.get(f'/api/jobs/{second}').json()['status'] == 'queued'
         assert client.post(f'/api/jobs/{second}/cancel').status_code == 200
         assert wait_stage(client, second, 'cancelled')['stage'] == 'cancelled'
         release.set()

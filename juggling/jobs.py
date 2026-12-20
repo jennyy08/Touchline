@@ -12,6 +12,9 @@ import re
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 ACTIVE = {"queued", "loading_models", "analyzing", "counting"}
 TERMINAL = {"complete", "error", "cancelled"}
+STATUS = {"queued": "queued", "loading_models": "processing", "analyzing": "processing",
+          "counting": "processing", "complete": "completed", "error": "failed",
+          "cancelled": "cancelled"}
 
 
 def folder(root: Path, job_id: str) -> Path:
@@ -21,6 +24,7 @@ def folder(root: Path, job_id: str) -> Path:
 
 
 def save(root: Path, state: dict) -> None:
+    state["status"] = STATUS[state["stage"]]
     target = folder(root, state["id"])
     target.mkdir(parents=True, exist_ok=True)
     path = target / "job.json"
@@ -36,7 +40,9 @@ def load(root: Path, job_id: str) -> dict | None:
     path = folder(root, job_id) / "job.json"
     if not path.exists():
         return None
-    return json.loads(path.read_text(encoding="utf-8"))
+    state = json.loads(path.read_text(encoding="utf-8"))
+    state.setdefault("status", STATUS[state["stage"]])
+    return state
 
 
 def recover(root: Path) -> dict[str, dict]:

@@ -50,6 +50,7 @@ def run_job(job_id, source, drill_setup=None, drill="juggling"):
                 raise JobCancelled()
             previous_stage = jobs[job_id]["stage"]
             jobs[job_id].update(state)
+            jobs[job_id]["status"] = job_store.STATUS[jobs[job_id]["stage"]]
             if state.get("stage") != previous_stage or state.get("frames", 0) % 30 == 0:
                 job_store.save(JOB_ROOT, jobs[job_id])
             if state.get("stage") != previous_stage:
