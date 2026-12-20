@@ -1,0 +1,11 @@
+services:
+  touchline:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      TOUCHLINE_JOB_DIR: /app/.runtime/jobs
+      TOUCHLINE_MAX_UPLOAD_MB: 250
+    volumes:
+      - ./models:/app/models:ro
+      - ./.runtime/jobs:/app/.runtime/jobs
