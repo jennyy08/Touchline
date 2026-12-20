@@ -1,10 +1,18 @@
 """Pretrained object detection, independent of tracking and event rules."""
 from pathlib import Path
+from functools import lru_cache
 
 
 def load_model(path: Path):
+    """Reuse weights across sequential local jobs; the API has one inference worker."""
     if not path.is_file():
         raise ValueError(f"Missing model {path.name}. Run .venv/bin/python scripts/download_models.py first.")
+    stat = path.stat()
+    return _load_model(path.resolve(), stat.st_size, stat.st_mtime_ns)
+
+
+@lru_cache(maxsize=4)
+def _load_model(path: Path, size: int, modified_ns: int):
     import os
     runtime = Path(__file__).resolve().parents[1] / ".runtime"
     runtime.mkdir(exist_ok=True)

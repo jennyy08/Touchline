@@ -7,6 +7,7 @@ rtmlib, Apache-2.0): crop the person box with an affine warp, normalise, run the
 and decode the SimCC x/y distributions with an argmax. Nothing is downloaded here.
 """
 from pathlib import Path
+from functools import lru_cache
 import cv2
 import numpy as np
 
@@ -38,9 +39,16 @@ class FootDetector:
     def __init__(self, path: Path, input_size=(288, 384)):
         if not path.is_file():
             raise ValueError(f"Missing model {path.name}. Run .venv/bin/python scripts/download_models.py first.")
-        import onnxruntime as ort
-        self.session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        stat = path.stat()
+        self.session = self._session(path.resolve(), stat.st_size, stat.st_mtime_ns)
         self.input_size = input_size  # (width, height) for the RTMPose-x 384x288 model
+
+    @staticmethod
+    @lru_cache(maxsize=2)
+    def _session(path, size, modified_ns):
+        """ONNX initialization is expensive and the local worker is serialized."""
+        import onnxruntime as ort
+        return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
 
     def detect(self, image, box, threshold, include_ankles=False):
         """Foot points in original image coordinates; low-scoring points are omitted."""
