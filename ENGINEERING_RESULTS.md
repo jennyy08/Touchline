@@ -51,6 +51,8 @@ Source: first 60 decoded frames of the supplied original juggling MOV, re-encode
 
 Both runs counted 2 events and produced the same event timestamps/reasons and tracking-state totals. CPU time exceeds wall time because underlying inference uses multiple threads. Peak RSS is a process high-water mark, not incremental memory allocated by each job. Detection and pose times vary between runs; this two-run sample supports a model-load benefit but not a claim that the per-frame inference became faster. There is no accuracy claim from this excerpt.
 
+For a **pre-change baseline**, I ran the same excerpt twice on `origin/main` at `c795237` with the same models and audio disabled. Those jobs took **13.89 s** and **10.58 s**. Their two event timestamps/reasons and tracking-state totals matched the new branch. The new warm job took **11.08 s**, 0.50 s longer than the second pre-change job. Therefore this small benchmark does **not** establish an end-to-end speedup from caching. It does show that model construction inside the new process fell from 1.57 s on its cold job to under 0.01 s on its warm job. Inference timing varied enough to outweigh that saving. Larger, repeated benchmarks are needed before claiming a throughput improvement.
+
 Reproduce with:
 
 ```sh
