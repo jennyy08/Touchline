@@ -40,6 +40,9 @@ def test_atomic_job_storage_and_crash_recovery(tmp_path):
     completed = {'id': 'b' * 32, 'stage': 'complete'}
     jobs.save(tmp_path, completed)
     assert jobs.recover(tmp_path)[completed['id']]['stage'] == 'error'
+    scene = {'id': 'd' * 32, 'stage': 'reading_scene'}
+    jobs.save(tmp_path, scene)
+    assert jobs.load(tmp_path, scene['id'])['status'] == 'processing'
 
 
 def test_retry_persists_result_and_rejects_duplicate(monkeypatch, tmp_path):

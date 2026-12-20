@@ -12,7 +12,8 @@ import re
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 ACTIVE = {"queued", "loading_models", "analyzing", "counting"}
 TERMINAL = {"complete", "error", "cancelled"}
-STATUS = {"queued": "queued", "loading_models": "processing", "analyzing": "processing",
+STATUS = {"queued": "queued", "loading_models": "processing", "reading_scene": "processing",
+          "analyzing": "processing",
           "counting": "processing", "complete": "completed", "error": "failed",
           "cancelled": "cancelled"}
 

@@ -40,7 +40,7 @@ def analyze(source: Path, output: Path, models: Path, config=None, progress=lamb
     tracker = BallTracker(config)
     appearance = AppearanceBridge(config) if config.appearance_enabled and drill_setup is None and drill != "toe_taps" else None
     with performance.phase('background'):
-        reference = background(source, progress) if drill_setup is not None else None
+        reference = background(source, progress, max_seconds=limits.duration_seconds) if drill_setup is not None else None
     shoe_motion = ShoeMotion() if drill == "toe_taps" else None
     samples = []
     writer = None

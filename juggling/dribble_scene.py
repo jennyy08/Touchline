@@ -8,11 +8,11 @@ import numpy as np
 from .video import decode
 
 
-def background(source, progress=lambda **kw:None):
+def background(source, progress=lambda **kw:None, max_seconds=180):
     images=[]; next_time=0
     for f in decode(source):
-        if f.time>180:
-            raise ValueError('This prototype supports clips up to 3 minutes. Trim the video and retry.')
+        if f.time>max_seconds:
+            raise ValueError(f'Video exceeds {max_seconds} seconds. Trim it and retry.')
         if f.time >= next_time:
             images.append(cv2.resize(f.image,(480,320)))
             next_time=f.time+1
