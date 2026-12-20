@@ -65,6 +65,21 @@ The output records Python/platform, input hash, configuration, phase times, coun
 
 The suite reads stored results without rerunning inference. On the original juggling clip, the approximate event reference contains 26 touches; the stored prediction has 24 matched events, 0 unmatched counted events, and 2 misses within ±0.10 s. Event precision 1.00, recall 0.923, F1 0.96 apply **only to that one development clip with approximate timestamps**. They are not generalization estimates.
 
+### Full-clip rerun with the current pipeline
+
+I also ran the current code on the **entire original MOV**, with default CPU models and audio settings, after the engineering changes. PyAV decoded 427 frames (the container reports 432). The run took **74.89 s**, or **5.70 decoded frames/s**, with 257.55 s process CPU time and 934 MB peak process RSS. Its phase totals were: model loading 1.29 s, ball detection 22.13 s, pose/feet 40.68 s, tracking 3.29 s, playback encoding 3.27 s, and event counting 0.47 s. Tracking states were 394 observed, 20 briefly predicted, and 13 lost.
+
+This fresh result counted **26 visible touches**, with 0 audio-only additions. All 26 matched the existing approximate reference timestamps within ±0.10 s; mean absolute timing difference was 0.0064 s. There were no unmatched counted events or reference misses under that comparison. Two events at about **6.60 s** and **7.27 s** were absent from the older stored 24-touch result. The current configuration includes detailed foot landmarks and other changes made during earlier development, so this difference must not be attributed to the job-queue or caching work. This is the same clip used repeatedly for development, and the reference timings are not independently certified; the match does **not** establish accuracy on unseen videos.
+
+The full result, evaluation JSON, and annotated playback are local, ignored files under `.runtime/engineering-full-original/`. Reproduce them with:
+
+```sh
+.venv/bin/python -m juggling.cli '/absolute/path/to/original.mov' --output .runtime/engineering-full-original
+.venv/bin/python scripts/evaluate.py .runtime/engineering-full-original/result.json --reference validation/manual-review.json --output .runtime/engineering-full-original/evaluation.json
+```
+
+The committed four-clip suite below intentionally retains its historical 24-touch result. It is a fixed comparison for those stored artifacts; its metrics should not be confused with this fresh full-clip rerun.
+
 The three other player-counted juggling clips have no event timestamps. Their stored predicted/reference totals are 15/16, 24/29, and 18/21. Across all four clips, count MAE is 2.75 touches. Count-only clips contribute to MAE, never to event precision/recall/F1. Their misses and false positives cannot be separated from totals alone. The supplied toe-tap totals also lack full independent event labels and are not folded into this juggling suite.
 
 ```sh
