@@ -14,6 +14,7 @@ from .counting import count_touches, add_audio_evidence
 from .audio import onsets
 from .dribbling import analyze_dribbling
 from .close_control import analyze_close_control
+from .close_control_contacts import ContactConfig, contact_candidates
 from .toe_taps import analyze_toe_taps
 from .shoe_motion import ShoeMotion
 from .dribble_scene import background, moving_detections
@@ -39,8 +40,9 @@ def analyze(source: Path, output: Path, models: Path, config=None, progress=lamb
     progress(stage="loading_models", frames=0, total=info["expected_frames"])
     with performance.phase('model_loading'):
         ball = BallDetector(models, config)
-        pose = PoseDetector(models, config) if drill_setup is None else None
+        pose = PoseDetector(models, config) if drill_setup is None or drill == "close_control" else None
     tracker = BallTracker(config)
+    contact_config = ContactConfig() if drill == "close_control" else None
     appearance = AppearanceBridge(config) if config.appearance_enabled and drill_setup is None and drill != "toe_taps" else None
     with performance.phase('background'):
         reference = background(source, progress, max_seconds=limits.duration_seconds) if drill_setup is not None else None
@@ -75,6 +77,9 @@ def analyze(source: Path, output: Path, models: Path, config=None, progress=lamb
             with performance.phase('pose'):
                 if shoe_motion:
                     landmarks, detail = pose.detect_toe_taps(frame.image)
+                elif drill == "close_control":
+                    landmarks = pose.detect(frame.image) if tracked["status"] == "observed" and frame.index % contact_config.pose_every_n_frames == 0 else {}
+                    detail = {}
                 else:
                     landmarks, detail = pose.detect(frame.image) if pose else {}, {}
             sample = {"frame": frame.index, "time": frame.time,
@@ -107,7 +112,9 @@ def analyze(source: Path, output: Path, models: Path, config=None, progress=lamb
         elif drill_setup is None:
             result = add_audio_evidence(count_touches(samples, config), samples, heard, config)
         elif drill == "close_control":
-            result = {"drill": "close_control", "close_control": analyze_close_control(samples, width, drill_setup),
+            close_control = analyze_close_control(samples, width, drill_setup)
+            close_control["foot_contacts"] = contact_candidates(samples, contact_config)
+            result = {"drill": "close_control", "close_control": close_control,
                       "estimated_count": 0, "events": [], "floor_y": None, "heard_count": 0}
         else:
             result = {"drill": "side_to_side", "dribbling": analyze_dribbling(samples, width, drill_setup),
@@ -124,7 +131,7 @@ def analyze(source: Path, output: Path, models: Path, config=None, progress=lamb
     with source.open("rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             digest.update(chunk)
-    result.update(inference_provenance=inference_provenance(models, config, drill_setup is None),
+    result.update(inference_provenance=inference_provenance(models, config, pose is not None),
                   schema_version=1, video={"sha256": digest.hexdigest(), "width": width,
                   "height": height, "frames": len(samples), "duration": samples[-1]["time"],
                   "nominal_fps": info["nominal_fps"], "container_expected_frames": info["expected_frames"]}, config=config.to_dict(), samples=samples,

@@ -66,6 +66,8 @@ included in the automatic side-change or pace calculations. Import validates
 the video hash and timestamps; export provides a portable JSON copy.
 The player's approximate foot-use windows for this clip are recorded in
 [`foot-use-drill.md`](foot-use-drill.md); they are not exact contact labels.
+The first automatic foot-use cue pass and its limits are in
+[`foot-use-baseline.md`](foot-use-baseline.md).
 
 I inspected the 11 proposed event frames in clip 1 and three spaced event
 frames each in clips 2–4. The detector boxes in those sampled frames were on

@@ -326,9 +326,14 @@ with brief unobserved frames flagged. This is an image-based pace comparison,
 not metres per second or a judgment of control. **Your review** lets you mark
 visible left/right foot contacts, contacts with an unclear foot, control breaks,
 and recoveries at video times.
+New analyses also list **Foot-use cues**: intervals where a detected foot outline
+is near the observed ball. Click one to replay it with ball and foot landmarks.
+The cues are neither confirmed touches nor a touch count, and an ambiguous
+interval does not force a left/right label. Older saved jobs need reanalysis to
+show these cues.
 It saves locally in this browser by video hash and can be exported/imported as
 JSON. These are player annotations, separate from the automatic result; the app
-does not yet assign a foot or diagnose loss of control automatically.
+does not yet verify physical touches or diagnose loss of control automatically.
 
 This is a limited first pass for the forward/back and across-the-space drill.
 It does **not** count forward/back repetitions, foot touches, or judge control.

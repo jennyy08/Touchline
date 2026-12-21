@@ -145,7 +145,8 @@
 }
 .close-changes,
 #gaps,
-#pace-list {
+#pace-list,
+#contact-list {
   display: grid;
   gap: 6px;
   max-height: 350px;
@@ -153,7 +154,8 @@
 }
 .close-changes button,
 #gaps button,
-#pace-list button {
+#pace-list button,
+#contact-list button {
   text-align: left;
 }
 .close-pace {
@@ -164,6 +166,12 @@
 .close-pace h3 {
   margin-top: 0;
 }
+.close-contacts {
+  margin-top: 30px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.close-contacts h3 { margin-top: 0; }
 .close-review {
   margin-top: 30px;
   padding-top: 22px;

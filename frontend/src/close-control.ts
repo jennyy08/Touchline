@@ -21,11 +21,21 @@ interface PaceCrossing {
   duration_seconds: number;
   unobserved_frames: number;
 }
+interface FootCandidate {
+  id: string;
+  time: number;
+  start: number;
+  end: number;
+  foot: "left" | "right" | "unclear";
+  observed_frames: number;
+  reason: string;
+}
 interface CloseResult extends Result {
   drill: "close_control";
   close_control: {
     side_changes: SideChange[];
     pace?: { crossings: PaceCrossing[]; median_seconds: number | null; basis: string };
+    foot_contacts?: { candidates: FootCandidate[]; basis: string };
     observed_frames: number;
     notes: string[];
     setup: { markers: [number, number] };
@@ -37,10 +47,14 @@ const pacePanel = document.createElement("section");
 pacePanel.className = "close-pace";
 pacePanel.innerHTML = `<h3>Crossing pace</h3><p id="pace-summary"></p><div id="pace-list"></div>`;
 document.querySelector("#changes")!.after(pacePanel);
+const contactPanel = document.createElement("section");
+contactPanel.className = "close-contacts";
+contactPanel.innerHTML = `<h3>Foot-use cues</h3><p id="contact-summary"></p><div id="contact-list"></div>`;
+pacePanel.after(contactPanel);
 const reviewPanel = document.createElement("section");
 reviewPanel.className = "close-review";
 reviewPanel.innerHTML = `<h3>Your review</h3><p>Mark visible foot contacts or moments when you lost and regained control. These are your labels, separate from the automatic analysis.</p><div class="review-add"><select id="review-label" aria-label="Marker type"><option value="left_foot">Left foot contact</option><option value="right_foot">Right foot contact</option><option value="unclear_foot">Foot unclear</option><option value="control_break">Lost control</option><option value="recovery">Regained control</option></select><button id="review-add">Mark current time</button></div><p id="review-summary"></p><div id="review-list"></div><div class="review-files"><button id="review-export">Export review JSON</button><label>Import review JSON <input id="review-import" type="file" accept="application/json,.json"/></label></div>`;
-pacePanel.after(reviewPanel);
+contactPanel.after(reviewPanel);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const preview = $<HTMLVideoElement>("preview");
@@ -223,6 +237,20 @@ function show(data: CloseResult, id: string) {
       button.onclick = () => player.seek(Math.max(0, crossing.start - 0.3));
       $("pace-list").append(button);
     }
+  }
+  const contacts = data.close_control.foot_contacts;
+  $("contact-list").replaceChildren();
+  if (!contacts) {
+    $("contact-summary").textContent = "This saved analysis predates foot-contact candidates. Reanalyze the clip to inspect them.";
+  } else {
+    $("contact-summary").textContent = `${contacts.candidates.length} nearby-foot intervals to inspect. Image proximity is not proof of a touch; these do not affect your review or side-change total.`;
+    for (const candidate of contacts.candidates) {
+      const button = document.createElement("button");
+      button.textContent = `${candidate.start.toFixed(1)}–${candidate.end.toFixed(1)}s · ${candidate.foot === "unclear" ? "foot unclear" : candidate.foot + " foot nearby"}${candidate.observed_frames === 1 ? " · one observed frame" : ""}`;
+      button.onclick = () => player.seek(Math.max(0, candidate.start - 0.2));
+      $("contact-list").append(button);
+    }
+    if (!contacts.candidates.length) $("contact-list").textContent = "No foot/ball proximity episode found. This does not mean there were no touches.";
   }
   $("tracking-summary").textContent = `${data.close_control.observed_frames} of ${data.video.frames} frames had an observed ball position. Gaps are tracking limitations, not proof of a mistake.`;
   $("gaps").replaceChildren();
