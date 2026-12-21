@@ -44,6 +44,15 @@ confirmed **nine** side changes, so the current estimate misses one overall;
 the 23–25 second movement is the leading suspected miss, not a verified event
 timestamp. A full independent timestamp reference for this clip is still absent.
 
+The first coaching-feedback slice times each ball traversal across the inner
+70% of the selected marker spacing. On `drill.mov` it finds seven traversals:
+1.42, 1.75, 0.78, 1.75, 2.26, 1.59, and 0.43 seconds. Five include one to four
+unobserved frames and are marked accordingly; a longer tracking gap cancels a
+traversal. These are **image-based crossing times**, not physical speed or a
+technique grade. The clip mixes forward/back and lateral movement, so a slower
+crossing need not mean worse control. The missing ninth side change also makes
+this an incomplete pace sample.
+
 I inspected the 11 proposed event frames in clip 1 and three spaced event
 frames each in clips 2–4. The detector boxes in those sampled frames were on
 the ball. This checks ball identity at those instants only. There is **no

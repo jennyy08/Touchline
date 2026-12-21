@@ -321,6 +321,11 @@ The analysis shows observed left/right ball changes between those markers,
 clickable replay intervals, tracking gaps, and the ball overlay. Export the JSON
 to inspect the underlying timestamped samples.
 
+The replay also lists time spent crossing the inner 70% of the marker spacing,
+with brief unobserved frames flagged. This is an image-based pace comparison,
+not metres per second or a judgment of control. It does not yet assign a foot
+to a contact or diagnose loss of control.
+
 This is a limited first pass for the forward/back and across-the-space drill.
 It does **not** count forward/back repetitions, foot touches, or judge control.
 Movement is classified only when the ball is observed steadily on both sides

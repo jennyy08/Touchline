@@ -12,10 +12,19 @@ interface SideChange {
   end: number;
   confirmed_at: number;
 }
+interface PaceCrossing {
+  id: string;
+  direction: "left" | "right";
+  start: number;
+  end: number;
+  duration_seconds: number;
+  unobserved_frames: number;
+}
 interface CloseResult extends Result {
   drill: "close_control";
   close_control: {
     side_changes: SideChange[];
+    pace?: { crossings: PaceCrossing[]; median_seconds: number | null; basis: string };
     observed_frames: number;
     notes: string[];
     setup: { markers: [number, number] };
@@ -23,6 +32,10 @@ interface CloseResult extends Result {
 }
 const app = document.querySelector<HTMLElement>("#app")!;
 app.innerHTML = `${header}<main class="close-page"><a class="back-link" href="/#drills">← Practice library</a><section class="close-heading"><p class="overline">CLOSE CONTROL / EXPERIMENTAL</p><h1>Work the space.<br><em>Keep the ball close.</em></h1><p>Move between your two markers at your own pace. This first analysis shows visible left/right changes and where the ball was tracked; it does not count forward/back runs or judge your technique.</p></section><section class="close-panel"><div><h2>Start with a clip.</h2><p>Use a fixed camera with both markers and the ball visible. Select the two markers on a paused frame before analysis.</p><label for="file">Practice video</label><input id="file" type="file" accept="video/*,.mov,.mp4"/><p id="error" role="alert" hidden></p></div><div id="setup" hidden><div class="close-preview"><video id="preview" controls playsinline></video><canvas id="marker-canvas" aria-label="Marker placement"></canvas></div><button id="choose-markers">Select two marker positions</button><div class="marker-inputs"><label>Left marker, % of frame <input id="left-marker" type="number" min="0" max="100" step="0.1"/></label><label>Right marker, % of frame <input id="right-marker" type="number" min="0" max="100" step="0.1"/></label></div><p id="setup-status" role="status">Click Select, then click each marker on the video. You can also enter positions above.</p><button id="analyze" class="action">Analyze clip →</button></div></section><div id="progress" role="status" hidden><p id="stage"></p><progress id="bar"></progress></div><section id="result" class="close-results" hidden><div class="close-result-heading"><div><p class="overline">YOUR REPLAY</p><h2>See what happened.</h2><p id="summary"></p></div><button id="export">Export analysis JSON</button></div><div class="close-result-grid"><div><div class="close-video"><video id="video" controls playsinline></video><canvas id="overlay"></canvas><canvas id="guides"></canvas></div><div class="close-controls"><button id="previous">← Frame</button><button id="next">Frame →</button><label>Speed <select id="speed"><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select></label><label><input id="tracking" type="checkbox" checked/> Show tracking</label></div><p id="tracking-status" role="status"></p></div><aside><h3>Visible side changes</h3><p>Each change means the observed ball moved across the dashed midpoint and stayed on the other side briefly. It does not prove the ball reached either marker. Select one to replay it.</p><div id="changes" class="close-changes"></div><details><summary>Tracking details</summary><p id="tracking-summary"></p><div id="gaps"></div></details><details><summary>What this can and cannot show</summary><ul id="notes"></ul></details></aside></div></section><section id="export-fallback" hidden><label for="export-json">Copy analysis JSON if the download did not work</label><textarea id="export-json" readonly rows="6"></textarea></section></main>${footer}`;
+const pacePanel = document.createElement("section");
+pacePanel.className = "close-pace";
+pacePanel.innerHTML = `<h3>Crossing pace</h3><p id="pace-summary"></p><div id="pace-list"></div>`;
+document.querySelector("#changes")!.after(pacePanel);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const preview = $<HTMLVideoElement>("preview");
@@ -144,6 +157,19 @@ function show(data: CloseResult, id: string) {
     $("changes").append(button);
   }
   if (!changes.length) $("changes").textContent = "No supported side change found. Review the video and tracking before interpreting that result.";
+  const pace = data.close_control.pace;
+  $("pace-list").replaceChildren();
+  if (!pace?.crossings.length) {
+    $("pace-summary").textContent = "No complete, continuously tracked marker-to-marker crossing to time.";
+  } else {
+    $("pace-summary").textContent = `${pace.crossings.length} measured crossing${pace.crossings.length === 1 ? "" : "s"} · median ${pace.median_seconds!.toFixed(2)}s. Timed over the inner 70% of marker spacing, not metres per second. Brief tracking gaps and different routes can affect the comparison.`;
+    for (const crossing of pace.crossings) {
+      const button = document.createElement("button");
+      button.textContent = `${crossing.duration_seconds.toFixed(2)}s · toward ${crossing.direction} · ${crossing.start.toFixed(1)}–${crossing.end.toFixed(1)}s${crossing.unobserved_frames ? ` · ${crossing.unobserved_frames} unobserved frame${crossing.unobserved_frames === 1 ? "" : "s"}` : ""}`;
+      button.onclick = () => player.seek(Math.max(0, crossing.start - 0.3));
+      $("pace-list").append(button);
+    }
+  }
   $("tracking-summary").textContent = `${data.close_control.observed_frames} of ${data.video.frames} frames had an observed ball position. Gaps are tracking limitations, not proof of a mistake.`;
   $("gaps").replaceChildren();
   for (const gap of data.tracking_gaps) {
