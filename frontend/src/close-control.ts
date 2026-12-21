@@ -1,0 +1,221 @@
+import { header, footer } from "./library-shared";
+import { AnnotatedPlayer } from "./player";
+import type { Result } from "./types";
+import "./library.css";
+import "./close-control.css";
+
+interface SideChange {
+  id: string;
+  from_side: "left" | "right";
+  to_side: "left" | "right";
+  start: number;
+  end: number;
+  confirmed_at: number;
+}
+interface CloseResult extends Result {
+  drill: "close_control";
+  close_control: {
+    side_changes: SideChange[];
+    observed_frames: number;
+    notes: string[];
+    setup: { markers: [number, number] };
+  };
+}
+const app = document.querySelector<HTMLElement>("#app")!;
+app.innerHTML = `${header}<main class="close-page"><a class="back-link" href="/#drills">← Practice library</a><section class="close-heading"><p class="overline">CLOSE CONTROL / EXPERIMENTAL</p><h1>Work the space.<br><em>Keep the ball close.</em></h1><p>Move between your two markers at your own pace. This first analysis shows visible left/right changes and where the ball was tracked; it does not count forward/back runs or judge your technique.</p></section><section class="close-panel"><div><h2>Start with a clip.</h2><p>Use a fixed camera with both markers and the ball visible. Select the two markers on a paused frame before analysis.</p><label for="file">Practice video</label><input id="file" type="file" accept="video/*,.mov,.mp4"/><p id="error" role="alert" hidden></p></div><div id="setup" hidden><div class="close-preview"><video id="preview" controls playsinline></video><canvas id="marker-canvas" aria-label="Marker placement"></canvas></div><button id="choose-markers">Select two marker positions</button><div class="marker-inputs"><label>Left marker, % of frame <input id="left-marker" type="number" min="0" max="100" step="0.1"/></label><label>Right marker, % of frame <input id="right-marker" type="number" min="0" max="100" step="0.1"/></label></div><p id="setup-status" role="status">Click Select, then click each marker on the video. You can also enter positions above.</p><button id="analyze" class="action">Analyze clip →</button></div></section><div id="progress" role="status" hidden><p id="stage"></p><progress id="bar"></progress></div><section id="result" class="close-results" hidden><div class="close-result-heading"><div><p class="overline">YOUR REPLAY</p><h2>See what happened.</h2><p id="summary"></p></div><button id="export">Export analysis JSON</button></div><div class="close-result-grid"><div><div class="close-video"><video id="video" controls playsinline></video><canvas id="overlay"></canvas><canvas id="guides"></canvas></div><div class="close-controls"><button id="previous">← Frame</button><button id="next">Frame →</button><label>Speed <select id="speed"><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select></label><label><input id="tracking" type="checkbox" checked/> Show tracking</label></div><p id="tracking-status" role="status"></p></div><aside><h3>Visible side changes</h3><p>Each change means the observed ball moved across the dashed midpoint and stayed on the other side briefly. It does not prove the ball reached either marker. Select one to replay it.</p><div id="changes" class="close-changes"></div><details><summary>Tracking details</summary><p id="tracking-summary"></p><div id="gaps"></div></details><details><summary>What this can and cannot show</summary><ul id="notes"></ul></details></aside></div></section><section id="export-fallback" hidden><label for="export-json">Copy analysis JSON if the download did not work</label><textarea id="export-json" readonly rows="6"></textarea></section></main>${footer}`;
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const preview = $<HTMLVideoElement>("preview");
+const video = $<HTMLVideoElement>("video");
+const canvas = $<HTMLCanvasElement>("marker-canvas");
+const player = new AnnotatedPlayer(video, $<HTMLCanvasElement>("overlay"), $("tracking-status"));
+let sourceUrl = "";
+let markerClicks: number[] = [];
+let selecting = false;
+let busy = false;
+let result: CloseResult | null = null;
+
+function showError(message: unknown) {
+  $("error").textContent = message instanceof Error ? message.message : String(message);
+  $("error").hidden = false;
+}
+function positions(): [number, number] | null {
+  const left = $<HTMLInputElement>("left-marker").valueAsNumber / 100;
+  const right = $<HTMLInputElement>("right-marker").valueAsNumber / 100;
+  return Number.isFinite(left) && Number.isFinite(right) &&
+    left >= 0 && right <= 1 && right - left >= 0.1 ? [left, right] : null;
+}
+function drawLines(target: HTMLCanvasElement, markers: [number, number] | null) {
+  const ctx = target.getContext("2d")!;
+  ctx.clearRect(0, 0, target.width, target.height);
+  if (!markers) return;
+  ctx.strokeStyle = "#b8f96a";
+  ctx.lineWidth = Math.max(3, target.width / 400);
+  for (const x of markers) {
+    ctx.beginPath();
+    ctx.moveTo(x * target.width, 0);
+    ctx.lineTo(x * target.width, target.height);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+  ctx.setLineDash([12, 10]);
+  ctx.beginPath();
+  ctx.moveTo(((markers[0] + markers[1]) / 2) * target.width, 0);
+  ctx.lineTo(((markers[0] + markers[1]) / 2) * target.width, target.height);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+function updateMarkers() {
+  const selected = positions();
+  drawLines(canvas, selected);
+  $("setup-status").textContent = selected
+    ? "Markers set. The analysis will use their midpoint for visible side changes."
+    : "Select two markers at least 10% of the frame apart.";
+}
+for (const id of ["left-marker", "right-marker"])
+  $<HTMLInputElement>(id).oninput = updateMarkers;
+$("choose-markers").onclick = () => {
+  if (!preview.videoWidth) return showError("Wait for the preview to load first.");
+  selecting = true;
+  markerClicks = [];
+  preview.pause();
+  canvas.classList.add("selecting");
+  $("setup-status").textContent = "Click the left marker, then the right marker.";
+};
+canvas.onclick = (event) => {
+  if (!selecting) return;
+  const rect = canvas.getBoundingClientRect();
+  markerClicks.push((event.clientX - rect.left) / rect.width);
+  if (markerClicks.length < 2) {
+    $("setup-status").textContent = "Now click the other marker.";
+    return;
+  }
+  const sorted = markerClicks.sort((a, b) => a - b);
+  $<HTMLInputElement>("left-marker").value = (sorted[0] * 100).toFixed(1);
+  $<HTMLInputElement>("right-marker").value = (sorted[1] * 100).toFixed(1);
+  selecting = false;
+  canvas.classList.remove("selecting");
+  updateMarkers();
+};
+$<HTMLInputElement>("file").onchange = () => {
+  const file = $<HTMLInputElement>("file").files?.[0];
+  if (!file) return;
+  if (file.size > 250 * 1024 * 1024) return showError("Video exceeds 250 MB. Trim it first.");
+  if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+  sourceUrl = URL.createObjectURL(file);
+  preview.src = sourceUrl;
+  $("setup").hidden = false;
+  $("result").hidden = true;
+  $("error").hidden = true;
+  for (const id of ["left-marker", "right-marker"]) $<HTMLInputElement>(id).value = "";
+  updateMarkers();
+};
+preview.onloadedmetadata = () => {
+  canvas.width = preview.videoWidth;
+  canvas.height = preview.videoHeight;
+  updateMarkers();
+};
+preview.onerror = () => showError("This browser cannot preview the video. Re-export it as H.264 MP4.");
+
+async function request(url: string, options?: RequestInit) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail ?? `Request failed (${response.status}).`);
+  }
+  return response.json();
+}
+function show(data: CloseResult, id: string) {
+  if (data.drill !== "close_control") throw new Error("This result belongs to another drill.");
+  result = data;
+  player.load(data, `/api/jobs/${id}/video`);
+  $("result").hidden = false;
+  const changes = data.close_control.side_changes;
+  $("summary").textContent = `${changes.length} visible side change${changes.length === 1 ? "" : "s"} · ${data.video.duration.toFixed(1)}s clip`;
+  const guides = $<HTMLCanvasElement>("guides");
+  guides.width = data.video.width;
+  guides.height = data.video.height;
+  drawLines(guides, data.close_control.setup.markers);
+  $("changes").replaceChildren();
+  for (const change of changes) {
+    const button = document.createElement("button");
+    button.textContent = `${change.start.toFixed(1)}–${change.end.toFixed(1)}s · ${change.from_side} to ${change.to_side}`;
+    button.onclick = () => player.seek(Math.max(0, change.start - 0.3));
+    $("changes").append(button);
+  }
+  if (!changes.length) $("changes").textContent = "No supported side change found. Review the video and tracking before interpreting that result.";
+  $("tracking-summary").textContent = `${data.close_control.observed_frames} of ${data.video.frames} frames had an observed ball position. Gaps are tracking limitations, not proof of a mistake.`;
+  $("gaps").replaceChildren();
+  for (const gap of data.tracking_gaps) {
+    const button = document.createElement("button");
+    button.textContent = `${gap.start.toFixed(1)}–${gap.end.toFixed(1)}s · tracking missing`;
+    button.onclick = () => player.seek(Math.max(0, gap.start - 0.3));
+    $("gaps").append(button);
+  }
+  $("notes").replaceChildren();
+  for (const message of [...data.close_control.notes, ...data.warnings]) {
+    const item = document.createElement("li");
+    item.textContent = message;
+    $("notes").append(item);
+  }
+  history.replaceState(null, "", `?job=${encodeURIComponent(id)}`);
+}
+async function follow(id: string) {
+  for (;;) {
+    const status = await request(`/api/jobs/${id}`);
+    $("stage").textContent = `${status.stage.replaceAll("_", " ")} · ${status.frames} / ${status.total || "?"} frames`;
+    const bar = $<HTMLProgressElement>("bar");
+    if (status.total) { bar.max = status.total; bar.value = status.frames; }
+    else bar.removeAttribute("value");
+    if (status.stage === "error" || status.stage === "cancelled") throw new Error(status.error);
+    if (status.stage === "complete") { show(await request(`/api/jobs/${id}/result`), id); return; }
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+}
+$("analyze").onclick = async () => {
+  const file = $<HTMLInputElement>("file").files?.[0];
+  const markers = positions();
+  if (!file) return showError("Choose a video first.");
+  if (!markers) return showError("Select two separated marker positions first.");
+  if (busy) return;
+  busy = true;
+  $<HTMLButtonElement>("analyze").disabled = true;
+  $("error").hidden = true;
+  $("result").hidden = true;
+  $("progress").hidden = false;
+  $("stage").textContent = "Uploading locally…";
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("drill", "close_control");
+    body.append("setup", JSON.stringify({ roi: [0, 0, 1, 1], markers, require_markers: true }));
+    const job = await request("/api/jobs", { method: "POST", body });
+    await follow(job.id);
+  } catch (error) { showError(error); }
+  finally {
+    busy = false;
+    $<HTMLButtonElement>("analyze").disabled = false;
+    $("progress").hidden = true;
+  }
+};
+$("previous").onclick = () => player.step(-1);
+$("next").onclick = () => player.step(1);
+$<HTMLSelectElement>("speed").onchange = () => video.playbackRate = Number($<HTMLSelectElement>("speed").value);
+$<HTMLInputElement>("tracking").onchange = () => {
+  player.enabled = $<HTMLInputElement>("tracking").checked;
+  $("guides").hidden = !player.enabled;
+};
+$("export").onclick = () => {
+  if (!result) return;
+  const json = JSON.stringify(result, null, 2);
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "touchline-close-control.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  $("export-fallback").hidden = false;
+  $<HTMLTextAreaElement>("export-json").value = json;
+};
+const job = new URLSearchParams(location.search).get("job");
+if (job) follow(job).catch(showError);

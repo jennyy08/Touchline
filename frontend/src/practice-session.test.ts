@@ -26,7 +26,7 @@ describe("guided session plan", () => {
       expect(stages[0].kind).toBe("practice");
       expect(stages.at(-1)?.kind).toBe("practice");
       expect(stages.filter((s) => s.kind === "rest")).toHaveLength(
-        minutes === 5 ? 1 : 2,
+        minutes === 5 ? 1 : minutes === 10 ? 2 : 3,
       );
     }
   });
@@ -36,6 +36,12 @@ describe("guided session plan", () => {
     );
     expect(plan[0]).toMatchObject({ drillId: "toe-taps" });
     expect(new Set(plan.map((s) => s.drillId)).size).toBe(3);
+  });
+  it("includes the fourth drill in a 15-minute mix", () => {
+    const ids = planSession(15, "mix")
+      .filter((s) => s.kind === "practice")
+      .map((s) => s.drillId);
+    expect(ids).toContain("close-control");
   });
 });
 describe("local practice history", () => {
