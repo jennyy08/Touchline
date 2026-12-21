@@ -1,5 +1,6 @@
 import { header, footer } from "./library-shared";
 import { AnnotatedPlayer } from "./player";
+import { readReview, reviewSummary, type CoachingReview, type ReviewLabel } from "./close-control-review";
 import type { Result } from "./types";
 import "./library.css";
 import "./close-control.css";
@@ -36,6 +37,10 @@ const pacePanel = document.createElement("section");
 pacePanel.className = "close-pace";
 pacePanel.innerHTML = `<h3>Crossing pace</h3><p id="pace-summary"></p><div id="pace-list"></div>`;
 document.querySelector("#changes")!.after(pacePanel);
+const reviewPanel = document.createElement("section");
+reviewPanel.className = "close-review";
+reviewPanel.innerHTML = `<h3>Your review</h3><p>Mark visible foot contacts or moments when you lost and regained control. These are your labels, separate from the automatic analysis.</p><div class="review-add"><select id="review-label" aria-label="Marker type"><option value="left_foot">Left foot contact</option><option value="right_foot">Right foot contact</option><option value="control_break">Lost control</option><option value="recovery">Regained control</option></select><button id="review-add">Mark current time</button></div><p id="review-summary"></p><div id="review-list"></div><div class="review-files"><button id="review-export">Export review JSON</button><label>Import review JSON <input id="review-import" type="file" accept="application/json,.json"/></label></div>`;
+pacePanel.after(reviewPanel);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const preview = $<HTMLVideoElement>("preview");
@@ -47,10 +52,51 @@ let markerClicks: number[] = [];
 let selecting = false;
 let busy = false;
 let result: CloseResult | null = null;
+let review: CoachingReview | null = null;
 
 function showError(message: unknown) {
   $("error").textContent = message instanceof Error ? message.message : String(message);
   $("error").hidden = false;
+}
+const reviewKey = (sha: string) => `touchline.close-control.review.${sha}`;
+const markerName = (label: ReviewLabel) => ({ left_foot: "Left foot contact", right_foot: "Right foot contact",
+  control_break: "Lost control", recovery: "Regained control" })[label];
+function saveReview() {
+  if (!review) return;
+  review.markers.sort((a, b) => a.time - b.time);
+  try { localStorage.setItem(reviewKey(review.video_sha256), JSON.stringify(review)); }
+  catch { showError("This browser could not save your review. Export the JSON to keep a copy."); }
+  renderReview();
+}
+function renderReview() {
+  if (!review || !result) return;
+  const summary = reviewSummary(review.markers);
+  $("review-summary").textContent = `${summary.left} left · ${summary.right} right contacts marked by you · ${summary.breaks} control break${summary.breaks === 1 ? "" : "s"}${summary.recoverySeconds.length ? ` · recovery times ${summary.recoverySeconds.map((t) => t.toFixed(2) + "s").join(", ")}` : ""}${summary.openBreak ? " · one break still awaiting a recovery marker" : ""}`;
+  $("review-list").replaceChildren();
+  for (const marker of review.markers) {
+    const row = document.createElement("div");
+    row.className = "review-row";
+    const seek = document.createElement("button");
+    seek.textContent = markerName(marker.label);
+    seek.onclick = () => player.seek(Math.max(0, marker.time - .3));
+    const time = document.createElement("input");
+    time.type = "number"; time.min = "0"; time.max = String(result.video.duration); time.step = ".01";
+    time.value = marker.time.toFixed(2); time.setAttribute("aria-label", `Time for ${markerName(marker.label)}`);
+    const commitTime = () => {
+      if (!result || !Number.isFinite(time.valueAsNumber) || time.valueAsNumber < 0 || time.valueAsNumber > result.video.duration) {
+        showError("Review time must be inside the video."); time.value = marker.time.toFixed(2); return;
+      }
+      marker.time = time.valueAsNumber; saveReview();
+    };
+    time.onchange = commitTime;
+    time.onblur = commitTime;
+    const remove = document.createElement("button");
+    remove.textContent = "Remove"; remove.setAttribute("aria-label", `Remove ${markerName(marker.label)} at ${marker.time.toFixed(2)} seconds`);
+    remove.onclick = () => { review!.markers = review!.markers.filter((m) => m.id !== marker.id); saveReview(); };
+    row.append(seek, time, remove);
+    $("review-list").append(row);
+  }
+  if (!review.markers.length) $("review-list").textContent = "No moments marked yet. Pause on a clear contact or control break to add one.";
 }
 function positions(): [number, number] | null {
   const left = $<HTMLInputElement>("left-marker").valueAsNumber / 100;
@@ -141,6 +187,14 @@ async function request(url: string, options?: RequestInit) {
 function show(data: CloseResult, id: string) {
   if (data.drill !== "close_control") throw new Error("This result belongs to another drill.");
   result = data;
+  review = { schema_version: 1, video_sha256: data.video.sha256, markers: [] };
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(reviewKey(data.video.sha256)); }
+  catch { showError("This browser could not read your saved review. Import a JSON copy if you have one."); }
+  if (saved) {
+    try { review = readReview(JSON.parse(saved), data.video.sha256, data.video.duration); }
+    catch { showError("Saved review could not be read. Export any other copy before replacing it."); }
+  }
   player.load(data, `/api/jobs/${id}/video`);
   $("result").hidden = false;
   const changes = data.close_control.side_changes;
@@ -184,6 +238,7 @@ function show(data: CloseResult, id: string) {
     item.textContent = message;
     $("notes").append(item);
   }
+  renderReview();
   history.replaceState(null, "", `?job=${encodeURIComponent(id)}`);
 }
 async function follow(id: string) {
@@ -242,6 +297,25 @@ $("export").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   $("export-fallback").hidden = false;
   $<HTMLTextAreaElement>("export-json").value = json;
+};
+$("review-add").onclick = () => {
+  if (!review || !result) return;
+  review.markers.push({ id: crypto.randomUUID(), time: Math.min(video.currentTime, result.video.duration),
+    label: $<HTMLSelectElement>("review-label").value as ReviewLabel });
+  saveReview();
+};
+$("review-export").onclick = () => {
+  if (!review) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(review, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a"); link.href = url; link.download = "touchline-close-control-review.json"; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+$<HTMLInputElement>("review-import").onchange = async () => {
+  const file = $<HTMLInputElement>("review-import").files?.[0];
+  if (!file || !result) return;
+  try { review = readReview(JSON.parse(await file.text()), result.video.sha256, result.video.duration); saveReview(); }
+  catch (error) { showError(error); }
+  $<HTMLInputElement>("review-import").value = "";
 };
 const job = new URLSearchParams(location.search).get("job");
 if (job) follow(job).catch(showError);

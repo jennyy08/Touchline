@@ -43,6 +43,11 @@ confirm a left-to-right change there, so the later right-to-left change at
 confirmed **nine** side changes, so the current estimate misses one overall;
 the 23–25 second movement is the leading suspected miss, not a verified event
 timestamp. A full independent timestamp reference for this clip is still absent.
+The player also reported a loss of control at approximately **16.5–17.2 s**
+after hitting the left orange marker. Local frames show the ball overlapping
+that marker around 16.3–16.5 s, then moving away; they do not by themselves
+prove precisely when control was regained. The approximate interval was saved
+as a player review annotation, not an automatic detection.
 
 The first coaching-feedback slice times each ball traversal across the inner
 70% of the selected marker spacing. On `drill.mov` it finds seven traversals:
@@ -52,6 +57,13 @@ traversal. These are **image-based crossing times**, not physical speed or a
 technique grade. The clip mixes forward/back and lateral movement, so a slower
 crossing need not mean worse control. The missing ninth side change also makes
 this an incomplete pace sample.
+
+The review panel now lets a player label visible left/right contacts and pair
+loss-of-control moments with recoveries. A local browser test added a right-foot
+marker, retimed it, confirmed it persisted after reload, and removed it; no
+test marker remains in the saved review. These labels are manual and are not
+included in the automatic side-change or pace calculations. Import validates
+the video hash and timestamps; export provides a portable JSON copy.
 
 I inspected the 11 proposed event frames in clip 1 and three spaced event
 frames each in clips 2–4. The detector boxes in those sampled frames were on
