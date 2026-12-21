@@ -12,13 +12,18 @@ describe("close-control player review", () => {
       { id: "d", time: 5, label: "right_foot" as const },
     ];
     expect(reviewSummary(markers)).toEqual({
-      left: 1, right: 1, breaks: 1, recoverySeconds: [2], openBreak: false,
+      left: 1, right: 1, unclear: 0, breaks: 1, recoverySeconds: [2], openBreak: false,
     });
   });
 
   it("does not invent a recovery for an unpaired break", () => {
     expect(reviewSummary([{ id: "a", time: 2, label: "control_break" }]))
       .toMatchObject({ breaks: 1, recoverySeconds: [], openBreak: true });
+  });
+
+  it("retains a reported contact whose foot is unclear", () => {
+    expect(reviewSummary([{ id: "a", time: 7.3, label: "unclear_foot" }]))
+      .toMatchObject({ left: 0, right: 0, unclear: 1 });
   });
 
   it("accepts matching review JSON and rejects another video or invalid timing", () => {

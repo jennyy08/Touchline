@@ -58,12 +58,14 @@ technique grade. The clip mixes forward/back and lateral movement, so a slower
 crossing need not mean worse control. The missing ninth side change also makes
 this an incomplete pace sample.
 
-The review panel now lets a player label visible left/right contacts and pair
+The review panel now lets a player label visible left/right/unclear contacts and pair
 loss-of-control moments with recoveries. A local browser test added a right-foot
 marker, retimed it, confirmed it persisted after reload, and removed it; no
 test marker remains in the saved review. These labels are manual and are not
 included in the automatic side-change or pace calculations. Import validates
 the video hash and timestamps; export provides a portable JSON copy.
+The player's approximate foot-use windows for this clip are recorded in
+[`foot-use-drill.md`](foot-use-drill.md); they are not exact contact labels.
 
 I inspected the 11 proposed event frames in clip 1 and three spaced event
 frames each in clips 2–4. The detector boxes in those sampled frames were on

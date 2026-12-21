@@ -1,5 +1,5 @@
 /** Player annotations live separately from automatic close-control analysis. */
-export const reviewLabels = ["left_foot", "right_foot", "control_break", "recovery"] as const;
+export const reviewLabels = ["left_foot", "right_foot", "unclear_foot", "control_break", "recovery"] as const;
 export type ReviewLabel = (typeof reviewLabels)[number];
 export interface CoachingMarker {
   id: string;
@@ -41,6 +41,7 @@ export function reviewSummary(markers: CoachingMarker[]) {
   return {
     left: ordered.filter((marker) => marker.label === "left_foot").length,
     right: ordered.filter((marker) => marker.label === "right_foot").length,
+    unclear: ordered.filter((marker) => marker.label === "unclear_foot").length,
     breaks: ordered.filter((marker) => marker.label === "control_break").length,
     recoverySeconds,
     openBreak: openBreak !== null,

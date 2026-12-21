@@ -324,7 +324,8 @@ to inspect the underlying timestamped samples.
 The replay also lists time spent crossing the inner 70% of the marker spacing,
 with brief unobserved frames flagged. This is an image-based pace comparison,
 not metres per second or a judgment of control. **Your review** lets you mark
-visible left/right foot contacts, control breaks, and recoveries at video times.
+visible left/right foot contacts, contacts with an unclear foot, control breaks,
+and recoveries at video times.
 It saves locally in this browser by video hash and can be exported/imported as
 JSON. These are player annotations, separate from the automatic result; the app
 does not yet assign a foot or diagnose loss of control automatically.

@@ -39,7 +39,7 @@ pacePanel.innerHTML = `<h3>Crossing pace</h3><p id="pace-summary"></p><div id="p
 document.querySelector("#changes")!.after(pacePanel);
 const reviewPanel = document.createElement("section");
 reviewPanel.className = "close-review";
-reviewPanel.innerHTML = `<h3>Your review</h3><p>Mark visible foot contacts or moments when you lost and regained control. These are your labels, separate from the automatic analysis.</p><div class="review-add"><select id="review-label" aria-label="Marker type"><option value="left_foot">Left foot contact</option><option value="right_foot">Right foot contact</option><option value="control_break">Lost control</option><option value="recovery">Regained control</option></select><button id="review-add">Mark current time</button></div><p id="review-summary"></p><div id="review-list"></div><div class="review-files"><button id="review-export">Export review JSON</button><label>Import review JSON <input id="review-import" type="file" accept="application/json,.json"/></label></div>`;
+reviewPanel.innerHTML = `<h3>Your review</h3><p>Mark visible foot contacts or moments when you lost and regained control. These are your labels, separate from the automatic analysis.</p><div class="review-add"><select id="review-label" aria-label="Marker type"><option value="left_foot">Left foot contact</option><option value="right_foot">Right foot contact</option><option value="unclear_foot">Foot unclear</option><option value="control_break">Lost control</option><option value="recovery">Regained control</option></select><button id="review-add">Mark current time</button></div><p id="review-summary"></p><div id="review-list"></div><div class="review-files"><button id="review-export">Export review JSON</button><label>Import review JSON <input id="review-import" type="file" accept="application/json,.json"/></label></div>`;
 pacePanel.after(reviewPanel);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -59,7 +59,7 @@ function showError(message: unknown) {
   $("error").hidden = false;
 }
 const reviewKey = (sha: string) => `touchline.close-control.review.${sha}`;
-const markerName = (label: ReviewLabel) => ({ left_foot: "Left foot contact", right_foot: "Right foot contact",
+const markerName = (label: ReviewLabel) => ({ left_foot: "Left foot contact", right_foot: "Right foot contact", unclear_foot: "Foot unclear",
   control_break: "Lost control", recovery: "Regained control" })[label];
 function saveReview() {
   if (!review) return;
@@ -71,7 +71,7 @@ function saveReview() {
 function renderReview() {
   if (!review || !result) return;
   const summary = reviewSummary(review.markers);
-  $("review-summary").textContent = `${summary.left} left · ${summary.right} right contacts marked by you · ${summary.breaks} control break${summary.breaks === 1 ? "" : "s"}${summary.recoverySeconds.length ? ` · recovery times ${summary.recoverySeconds.map((t) => t.toFixed(2) + "s").join(", ")}` : ""}${summary.openBreak ? " · one break still awaiting a recovery marker" : ""}`;
+  $("review-summary").textContent = `${summary.left} left · ${summary.right} right · ${summary.unclear} unclear contacts marked by you · ${summary.breaks} control break${summary.breaks === 1 ? "" : "s"}${summary.recoverySeconds.length ? ` · recovery times ${summary.recoverySeconds.map((t) => t.toFixed(2) + "s").join(", ")}` : ""}${summary.openBreak ? " · one break still awaiting a recovery marker" : ""}`;
   $("review-list").replaceChildren();
   for (const marker of review.markers) {
     const row = document.createElement("div");
