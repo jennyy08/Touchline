@@ -68,6 +68,33 @@ def test_thump_with_ball_never_returning_is_end_of_run():
     assert out["heard_count"] == 0
 
 
+def test_terminal_top_exit_can_support_rhythmic_heard_touches():
+    result, samples = juggle(out_of_view=(2.4, 4.0))
+    for s in samples:
+        if 2.3 <= s["time"] < 2.4:
+            s.update(center=[50., 10.], box=[40., 0., 60., 20.])
+    out = add_audio_evidence(result, samples, thumps(result, [(2.53, 12.), (3.03, 12.)]), Config())
+    heard = [e for e in out["events"] if e["reason"] == "heard_ball_out_of_view"]
+    assert [round(e["time"], 2) for e in heard] == [2.5, 3.0]
+    assert all(e["terminal_top_exit"] for e in heard)
+    assert all(e["evidence_sources"] == ["audio", "terminal_top_exit"] for e in heard)
+
+
+def test_terminal_sound_needs_two_top_anchors_and_recorded_aftermath():
+    result, samples = juggle(out_of_view=(2.4, 4.0))
+    samples[71].update(center=[50., 10.], box=[40., 0., 60., 20.])
+    one_anchor = add_audio_evidence(result, samples, thumps(result, [(2.53, 12.)]), Config())
+    assert one_anchor["heard_count"] == 0
+
+    short_result, short_samples = juggle(out_of_view=(2.4, 4.0), until=2.63)
+    for s in short_samples:
+        if 2.3 <= s["time"] < 2.4:
+            s.update(center=[50., 10.], box=[40., 0., 60., 20.])
+    too_late = add_audio_evidence(short_result, short_samples,
+                                  thumps(short_result, [(2.53, 12.)]), Config())
+    assert too_late["heard_count"] == 0
+
+
 def test_thump_with_ball_visibly_on_the_floor_is_not_heard_touch():
     result, samples = juggle()
     for s in samples:

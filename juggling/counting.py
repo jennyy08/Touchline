@@ -217,7 +217,8 @@ def add_audio_evidence(result, samples, heard, config):
       1. confirm a `gap_near_contact` candidate whose leg evidence was otherwise fine, and
       2. add a "heard, not seen" touch when the ball is out of view, but only if the thump is
          strong, fits the clip's own juggling rhythm, is not at a visibly floor-level ball,
-         and the ball comes back into view afterwards (the run continues).
+         and the ball comes back into view afterwards (the run continues), or
+         two recent observed top-edge anchors support a terminal exit.
     Heard touches are kept apart from seen ones via `seen_count` / `heard_count`.
     """
     events = [dict(e) for e in result["events"]]
@@ -239,6 +240,20 @@ def add_audio_evidence(result, samples, heard, config):
     beat = float(np.median(intervals)) if len(intervals) >= 3 else None
     observed = [s for s in samples if s["status"] == "observed"]
     heard_events = []
+
+    def terminal_top_exit(time):
+        if not samples or time > samples[-1]["time"] - config.audio_tail_min_remaining_seconds:
+            return False  # Not enough recording remains to inspect the aftermath.
+        if any(s["time"] > time for s in observed):
+            return False  # This is not the final tracking gap.
+        before = [s for s in observed if s["time"] <= time]
+        if not before or time - before[-1]["time"] > config.audio_tail_horizon_seconds:
+            return False
+        anchor = before[-1]
+        recent = [s for s in before if anchor["time"] - config.audio_tail_anchor_window_seconds <= s["time"]
+                  and s["segment"] == anchor["segment"] and top_clipped(s, config)]
+        return len(recent) >= 2
+
     if beat:
         for t, strength in shifted:
             if strength < config.audio_min_strength or any(abs(t - e["time"]) <= config.audio_match_seconds
@@ -254,12 +269,15 @@ def add_audio_evidence(result, samples, heard, config):
             near = [s for s in observed if abs(s["time"] - t) <= config.audio_match_seconds]
             if floor is not None and any(s["box"][3] >= floor - s["diameter"] * 0.12 for s in near):
                 continue  # a thump while the ball is visibly at the floor is a bounce
-            if not any(t < s["time"] <= t + config.audio_return_seconds for s in observed):
-                continue  # the ball never comes back: likely the end of the run
+            returned = any(t < s["time"] <= t + config.audio_return_seconds for s in observed)
+            terminal = not returned and terminal_top_exit(t)
+            if not returned and not terminal:
+                continue
             frame = min(samples, key=lambda s: abs(s["time"] - t))
             heard_events.append({"id": f"heard-{frame['frame']}", "frame": frame["frame"], "time": t,
                                  "status": "counted", "reason": "heard_ball_out_of_view", "body_part": None,
-                                 "evidence_sources": ["audio"], "audio_strength": strength})
+                                 "evidence_sources": ["audio", "terminal_top_exit"] if terminal else ["audio"],
+                                 "terminal_top_exit": terminal, "audio_strength": strength})
     events = sorted(events + heard_events, key=lambda e: e["time"])
     total = sum(e["status"] == "counted" for e in events)
     # A sound-confirmed gap flag was still seen; only out-of-view touches are "heard".
