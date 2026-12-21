@@ -22,13 +22,13 @@ marker positions appear in all four clips. The player can adjust them per
 upload. `drill1` was tracked through the existing ground-drill pipeline and
 reanalyzed with the new rule; clips 2–4 ran through the complete new mode.
 
-| Clip | Decoded frames | Observed / predicted / lost | Visible side changes | Runtime on this Mac |
-| --- | ---: | ---: | ---: | ---: |
-| drill1 | 933 | 927 / 6 / 0 | 11 | 71.1 s |
-| drill2 | 914 | 903 / 11 / 0 | 14 | 72.2 s |
-| drill3 | 927 | 852 / 48 / 27 | 10 | 71.5 s |
-| drill4 | 767 | 750 / 10 / 7 | 8 | 65.0 s |
-| drill.mov (orange markers) | 916 | 842 / 63 / 11 | 8 | 82.0 s |
+| Clip | Decoded frames | Observed / predicted / lost | Automatic side changes | Player-reviewed total | Runtime on this Mac |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| drill1 | 933 | 927 / 6 / 0 | 11 | — | 71.1 s |
+| drill2 | 914 | 903 / 11 / 0 | 14 | — | 72.2 s |
+| drill3 | 927 | 852 / 48 / 27 | 10 | — | 71.5 s |
+| drill4 | 767 | 750 / 10 / 7 | 8 | — | 65.0 s |
+| drill.mov (orange markers) | 916 | 842 / 63 / 11 | 8 | 9 | 82.0 s |
 
 The later `drill.mov` clip has two orange markers, at approximately x=0.293
 and x=0.662 of the frame. The same marker-selection UI supports these and the
@@ -39,9 +39,10 @@ marker midpoint. These are not eight verified drill repetitions. In particular,
 the ball moves rightward near 23–25 seconds, but it becomes large close to the
 camera and tracking breaks at about 25.1–25.2 seconds. The rule does not
 confirm a left-to-right change there, so the later right-to-left change at
-28.1 seconds has no preceding counterpart in the list. This is a likely miss,
-not evidence that the player skipped the movement. A full independent event
-reference for this clip is still absent.
+28.1 seconds has no preceding counterpart in the list. The player independently
+confirmed **nine** side changes, so the current estimate misses one overall;
+the 23–25 second movement is the leading suspected miss, not a verified event
+timestamp. A full independent timestamp reference for this clip is still absent.
 
 I inspected the 11 proposed event frames in clip 1 and three spaced event
 frames each in clips 2–4. The detector boxes in those sampled frames were on
