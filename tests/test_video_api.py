@@ -68,7 +68,8 @@ def test_drill_setup_validation_does_not_claim_worker(monkeypatch):
     monkeypatch.setattr(api, 'busy', False)
     with TestClient(api.app) as client:
         for data in ({'drill':'unknown'}, {'drill':'side_to_side','setup':'bad'},
-                     {'drill':'side_to_side','setup':'{"require_markers":true}'}):
+                     {'drill':'side_to_side','setup':'{"require_markers":true}'},
+                     {'drill':'close_control','setup':'{}'}):
             response=client.post('/api/jobs',files={'file':('test.mov',b'test')},data=data)
             assert response.status_code==422
             assert not api.busy
@@ -88,3 +89,20 @@ def test_toe_tap_upload_routes_to_distinct_counter(monkeypatch, tmp_path):
             if client.get('/api/jobs/'+response.json()['id']).json()['stage']=='complete': break
             time.sleep(.01)
         assert called == ['toe_taps']
+
+
+def test_close_control_upload_routes_with_marker_setup(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, 'JOB_ROOT', tmp_path)
+    monkeypatch.setattr(api, 'busy', False)
+    called = []
+    def capture(*args, **kwargs):
+        called.append((kwargs.get('drill'), kwargs.get('drill_setup').markers))
+    monkeypatch.setattr(api, 'analyze', capture)
+    with TestClient(api.app) as client:
+        response = client.post('/api/jobs', files={'file': ('drill.mov', b'test')},
+                               data={'drill': 'close_control', 'setup': '{"markers":[0.3,0.7]}'})
+        assert response.status_code == 202
+        for _ in range(100):
+            if client.get('/api/jobs/'+response.json()['id']).json()['stage']=='complete': break
+            time.sleep(.01)
+        assert called == [('close_control', (0.3, 0.7))]
