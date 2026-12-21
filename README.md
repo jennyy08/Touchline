@@ -1,6 +1,6 @@
 # Touchline — local soccer practice lab
 
-A study-friendly soccer practice prototype with a three-drill library, guided sessions, and experimental video analysis. Upload a clip to inspect estimated juggling touches, toe taps, or side-to-side turns against the video; live webcam counting is available for juggling. Guided-session history stays in your browser and is separate from video analysis. All analysis runs on your computer. No accounts, paid APIs, database, or language-model video service.
+A study-friendly soccer practice prototype with a four-drill library, guided sessions, and experimental video analysis. Upload a clip to inspect estimated juggling touches, toe taps, side-to-side turns, or close-control movement against the video; live webcam counting is available for juggling. Guided-session history stays in your browser and is separate from video analysis. All analysis runs on your computer. No accounts, paid APIs, database, or language-model video service.
 
 **This is an inspection tool, not a validated coaching product.** See [the validation report](validation/RESULTS.md) for measured results and failures on the supplied clip.
 
@@ -284,7 +284,7 @@ PYTHONPATH=. .venv/bin/python scripts/compare_inference.py first/result.json sec
 
 ## Practice library
 
-The home page now opens a three-drill library with short local video previews.
+The home page now opens a four-drill library with short local video previews.
 Select a drill for setup instructions, camera guidance, an optional 30/60/90s
 practice timer, and a link to its existing upload analysis. The timer does not
 record video or save progress. Live webcam analysis remains juggling-only.
@@ -311,3 +311,22 @@ cross-device sync, and clearing browser data can remove it.
 Edit `frontend/src/practice-session.ts` for plan durations and history rules,
 `frontend/src/session.ts` for the guided flow, and `frontend/src/session.css`
 for its presentation. The drill catalog remains the source of drill content.
+
+## Close control (uploaded clips)
+
+Open `/close-control.html` or choose **Close control** in the practice library.
+Upload a stationary-camera clip, pause the preview, and select the two marker
+positions (or enter their horizontal positions as percentages of the frame).
+The analysis shows observed left/right ball changes between those markers,
+clickable replay intervals, tracking gaps, and the ball overlay. Export the JSON
+to inspect the underlying timestamped samples.
+
+This is a limited first pass for the forward/back and across-the-space drill.
+It does **not** count forward/back repetitions, foot touches, or judge control.
+Movement is classified only when the ball is observed steadily on both sides
+of the selected marker midpoint. Tracking gaps break the evidence; a hidden
+change may be missed. Apparent ball size and vertical image position are not
+treated as reliable depth measurements. The preview uses a short excerpt of
+the supplied `drill1.mov`, but analysis runs on your uploaded file locally.
+See [close-control validation](validation/close-control/README.md) for observed
+results and limits.
