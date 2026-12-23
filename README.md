@@ -331,6 +331,13 @@ is near the observed ball. Click one to replay it with ball and foot landmarks.
 The cues are neither confirmed touches nor a touch count, and an ambiguous
 interval does not force a left/right label. Older saved jobs need reanalysis to
 show these cues.
+Select a cue, replay it, and choose left touch, right touch, unclear touch, or
+no touch. Use **Next unchecked cue** to move through them. Long intervals can
+contain several touches, so pause near any touch the cue did not isolate and
+choose **Add missed touch at playhead**; its time can be adjusted afterward.
+The cue verdicts and manually added touches are saved with your review and
+included in its JSON export. A verdict means at least one touch was seen in
+that interval; the app does not turn cue verdicts into a session touch total.
 It saves locally in this browser by video hash and can be exported/imported as
 JSON. These are player annotations, separate from the automatic result; the app
 does not yet verify physical touches or diagnose loss of control automatically.

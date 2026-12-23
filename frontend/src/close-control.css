@@ -172,6 +172,42 @@
   border-top: 1px solid var(--line);
 }
 .close-contacts h3 { margin-top: 0; }
+.cue-verdict {
+  margin: 14px 0 18px;
+  padding: 14px;
+  border: 1px solid var(--line);
+}
+.cue-verdict p { margin: 0 0 12px; }
+.cue-verdict-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.close-results .cue-verdict button {
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.close-results .cue-verdict button[aria-pressed="true"],
+#contact-list button.selected {
+  border-color: #b8f96a;
+  background: #314a34;
+}
+#contact-list button.reviewed:not(.selected) { border-left: 3px solid #b8f96a; }
+.close-results button:disabled { opacity: .45; cursor: not-allowed; }
+.missed-touch {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.missed-touch p { margin: 0 0 10px; }
+.missed-touch select {
+  margin-right: 8px;
+  padding: 9px;
+  border: 1px solid #69745f;
+  background: #181d19;
+  color: var(--cream);
+}
 .close-review {
   margin-top: 30px;
   padding-top: 22px;

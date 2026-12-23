@@ -1,6 +1,7 @@
 import { header, footer } from "./library-shared";
 import { AnnotatedPlayer } from "./player";
-import { readReview, reviewSummary, type CoachingReview, type ReviewLabel } from "./close-control-review";
+import { cueReviewSummary, cueVerdict, readReview, reviewSummary,
+  type CoachingReview, type CueLabel, type ReviewLabel } from "./close-control-review";
 import type { Result } from "./types";
 import "./library.css";
 import "./close-control.css";
@@ -49,7 +50,7 @@ pacePanel.innerHTML = `<h3>Crossing pace</h3><p id="pace-summary"></p><div id="p
 document.querySelector("#changes")!.after(pacePanel);
 const contactPanel = document.createElement("section");
 contactPanel.className = "close-contacts";
-contactPanel.innerHTML = `<h3>Foot-use cues</h3><p id="contact-summary"></p><div id="contact-list"></div>`;
+contactPanel.innerHTML = `<h3>Foot-use cues</h3><p id="contact-summary"></p><p id="cue-review-summary"></p><div id="cue-verdict" class="cue-verdict"><p id="cue-selection">Select an interval, then replay it before deciding.</p><div class="cue-verdict-buttons"><button data-verdict="left_touch">Left touch</button><button data-verdict="right_touch">Right touch</button><button data-verdict="unclear_touch">Touch, foot unclear</button><button data-verdict="not_touch">No touch</button><button id="cue-clear">Clear decision</button></div><button id="cue-next">Next unchecked cue →</button></div><div id="contact-list"></div><div class="missed-touch"><p>A long interval can contain multiple touches. Pause near each touch the cue did not isolate, then add it here. You can adjust its time afterward.</p><select id="missed-foot" aria-label="Foot for missed touch"><option value="unclear_foot">Foot unclear</option><option value="left_foot">Left foot</option><option value="right_foot">Right foot</option></select><button id="add-missed">Add missed touch at playhead</button></div>`;
 pacePanel.after(contactPanel);
 const reviewPanel = document.createElement("section");
 reviewPanel.className = "close-review";
@@ -67,6 +68,7 @@ let selecting = false;
 let busy = false;
 let result: CloseResult | null = null;
 let review: CoachingReview | null = null;
+let selectedCueId: string | null = null;
 
 function showError(message: unknown) {
   $("error").textContent = message instanceof Error ? message.message : String(message);
@@ -81,6 +83,7 @@ function saveReview() {
   try { localStorage.setItem(reviewKey(review.video_sha256), JSON.stringify(review)); }
   catch { showError("This browser could not save your review. Export the JSON to keep a copy."); }
   renderReview();
+  renderCueReview();
 }
 function renderReview() {
   if (!review || !result) return;
@@ -91,7 +94,7 @@ function renderReview() {
     const row = document.createElement("div");
     row.className = "review-row";
     const seek = document.createElement("button");
-    seek.textContent = markerName(marker.label);
+    seek.textContent = `${marker.source === "missed_touch" ? "Missed · " : ""}${markerName(marker.label)}`;
     seek.onclick = () => player.seek(Math.max(0, marker.time - .3));
     const time = document.createElement("input");
     time.type = "number"; time.min = "0"; time.max = String(result.video.duration); time.step = ".01";
@@ -112,6 +115,69 @@ function renderReview() {
   }
   if (!review.markers.length) $("review-list").textContent = "No moments marked yet. Pause on a clear contact or control break to add one.";
 }
+const verdictName = (label: CueLabel) => ({ left_touch: "Left touch", right_touch: "Right touch",
+  unclear_touch: "Touch, foot unclear", not_touch: "No touch" })[label];
+function selectedCue(): FootCandidate | undefined {
+  return result?.close_control.foot_contacts?.candidates.find((cue) => cue.id === selectedCueId);
+}
+function renderCueReview() {
+  if (!result || !review) return;
+  const cues = result.close_control.foot_contacts?.candidates ?? [];
+  const summary = cueReviewSummary(review, cues);
+  $("cue-review-summary").textContent = `${summary.reviewed}/${cues.length} cues checked · ${summary.left} left · ${summary.right} right · ${summary.unclear} unclear touches · ${summary.rejected} ruled out${summary.stale ? ` · ${summary.stale} saved decisions no longer match this analysis` : ""}. These are decisions on cues, not a complete touch count.`;
+  const selected = selectedCue();
+  $("cue-selection").textContent = selected
+    ? `${selected.start.toFixed(1)}–${selected.end.toFixed(1)}s selected · ${cueVerdict(review, selected) ? verdictName(cueVerdict(review, selected)!) : "unchecked"}. Replay and choose what you actually saw.`
+    : "Select an interval, then replay it before deciding.";
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-verdict], #cue-clear")) {
+    button.disabled = !selected;
+    button.setAttribute("aria-pressed", String(Boolean(selected && button.dataset.verdict === cueVerdict(review, selected))));
+  }
+  $<HTMLButtonElement>("cue-next").disabled = cues.every((cue) => cueVerdict(review!, cue) !== null);
+  $("contact-list").replaceChildren();
+  for (const candidate of cues) {
+    const button = document.createElement("button");
+    const decision = cueVerdict(review, candidate);
+    button.textContent = `${candidate.start.toFixed(1)}–${candidate.end.toFixed(1)}s · ${candidate.foot === "unclear" ? "foot unclear" : candidate.foot + " foot nearby"}${candidate.observed_frames === 1 ? " · one observed frame" : ""}${decision ? ` · Reviewed: ${verdictName(decision)}` : ""}`;
+    button.classList.toggle("selected", candidate.id === selectedCueId);
+    button.classList.toggle("reviewed", decision !== null);
+    button.onclick = () => { selectedCueId = candidate.id; player.seek(Math.max(0, candidate.start - 0.2)); renderCueReview(); };
+    $("contact-list").append(button);
+  }
+  if (!cues.length) $("contact-list").textContent = "No foot/ball proximity episode found. This does not mean there were no touches.";
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-verdict]")) {
+  button.onclick = () => {
+    const cue = selectedCue();
+    if (!cue || !review) return;
+    review.cue_reviews = (review.cue_reviews ?? []).filter((item) => item.cue_id !== cue.id);
+    review.cue_reviews.push({ cue_id: cue.id, cue_time: cue.time, label: button.dataset.verdict as CueLabel });
+    saveReview();
+  };
+}
+$("cue-clear").onclick = () => {
+  const cue = selectedCue();
+  if (!cue || !review) return;
+  review.cue_reviews = (review.cue_reviews ?? []).filter((item) => item.cue_id !== cue.id);
+  saveReview();
+};
+$("cue-next").onclick = () => {
+  if (!result || !review) return;
+  const cue = result.close_control.foot_contacts?.candidates.find((item) => cueVerdict(review!, item) === null);
+  if (!cue) return;
+  selectedCueId = cue.id;
+  player.seek(Math.max(0, cue.start - 0.2));
+  renderCueReview();
+};
+$("add-missed").onclick = () => {
+  if (!result || !review) return;
+  if (video.readyState === 0) return showError("Wait for the video to load, then pause near the missed touch.");
+  const time = video.currentTime;
+  if (!Number.isFinite(time) || time < 0 || time > result.video.duration) return showError("Wait for the video to load, then pause near the missed touch.");
+  const label = $<HTMLSelectElement>("missed-foot").value as ReviewLabel;
+  review.markers.push({ id: crypto.randomUUID(), time, label, source: "missed_touch" });
+  saveReview();
+};
 function positions(): [number, number] | null {
   const left = $<HTMLInputElement>("left-marker").valueAsNumber / 100;
   const right = $<HTMLInputElement>("right-marker").valueAsNumber / 100;
@@ -201,6 +267,7 @@ async function request(url: string, options?: RequestInit) {
 function show(data: CloseResult, id: string) {
   if (data.drill !== "close_control") throw new Error("This result belongs to another drill.");
   result = data;
+  selectedCueId = null;
   review = { schema_version: 1, video_sha256: data.video.sha256, markers: [] };
   let saved: string | null = null;
   try { saved = localStorage.getItem(reviewKey(data.video.sha256)); }
@@ -239,18 +306,10 @@ function show(data: CloseResult, id: string) {
     }
   }
   const contacts = data.close_control.foot_contacts;
-  $("contact-list").replaceChildren();
   if (!contacts) {
     $("contact-summary").textContent = "This saved analysis predates foot-contact candidates. Reanalyze the clip to inspect them.";
   } else {
     $("contact-summary").textContent = `${contacts.candidates.length} nearby-foot intervals to inspect. Image proximity is not proof of a touch; these do not affect your review or side-change total.`;
-    for (const candidate of contacts.candidates) {
-      const button = document.createElement("button");
-      button.textContent = `${candidate.start.toFixed(1)}–${candidate.end.toFixed(1)}s · ${candidate.foot === "unclear" ? "foot unclear" : candidate.foot + " foot nearby"}${candidate.observed_frames === 1 ? " · one observed frame" : ""}`;
-      button.onclick = () => player.seek(Math.max(0, candidate.start - 0.2));
-      $("contact-list").append(button);
-    }
-    if (!contacts.candidates.length) $("contact-list").textContent = "No foot/ball proximity episode found. This does not mean there were no touches.";
   }
   $("tracking-summary").textContent = `${data.close_control.observed_frames} of ${data.video.frames} frames had an observed ball position. Gaps are tracking limitations, not proof of a mistake.`;
   $("gaps").replaceChildren();
@@ -267,6 +326,7 @@ function show(data: CloseResult, id: string) {
     $("notes").append(item);
   }
   renderReview();
+  renderCueReview();
   history.replaceState(null, "", `?job=${encodeURIComponent(id)}`);
 }
 async function follow(id: string) {

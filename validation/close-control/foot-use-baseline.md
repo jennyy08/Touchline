@@ -33,3 +33,11 @@ Next useful validation: accept/reject a small sample of cues after replay and
 mark missed contacts in the same intervals. Only then should the app summarize
 left/right use or give coaching advice. Other camera angles and backgrounds
 remain untested for this cue pass.
+
+The review UI now supports those cue decisions and manual missed-touch markers.
+Each cue decision means the player saw at least one touch in that interval or
+ruled the cue out; long intervals may contain multiple contacts. The UI keeps
+decisions separate from automatic results and does not sum them into a session
+touch count. A browser smoke test saved a verdict, verified it after reload,
+cleared it, added a missed-touch marker at the playhead, and removed that test
+marker. The player's earlier 7.3 s and 16.5–17.2 s annotations remained saved.
