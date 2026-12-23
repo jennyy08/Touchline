@@ -51,8 +51,11 @@ def metadata(path: Path):
             if not container.streams.video:
                 raise ValueError("The upload contains no video stream.")
             stream = container.streams.video[0]
+            duration = float(stream.duration * stream.time_base) if stream.duration is not None else None
             return {"expected_frames": stream.frames or 0,
-                    "nominal_fps": float(stream.average_rate or 30)}
+                    "nominal_fps": float(stream.average_rate or 30),
+                    "width": stream.codec_context.width, "height": stream.codec_context.height,
+                    "duration": duration}
     except (av.error.FFmpegError, OSError) as exc:
         raise ValueError("Cannot open this video. Try a valid MOV or MP4.") from exc
 

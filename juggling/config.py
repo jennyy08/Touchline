@@ -36,6 +36,11 @@ class Config:
     rhythm_min_beats: float = 0.6   # heard touch spacing, in multiples of the median touch interval
     rhythm_max_beats: float = 1.6
     audio_return_seconds: float = 1.0
+    # Terminal audio-only contacts need two recent observed top-edge anchors. They
+    # remain weaker evidence: a sound cannot prove a foot/ball contact by itself.
+    audio_tail_horizon_seconds: float = 1.25
+    audio_tail_anchor_window_seconds: float = 0.12
+    audio_tail_min_remaining_seconds: float = 0.2
     debounce_seconds: float = 0.22
     velocity_window_seconds: float = 0.14
     min_velocity_diameters: float = 0.7

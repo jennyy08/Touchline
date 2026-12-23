@@ -1,0 +1,9 @@
+{
+  "tolerance_seconds": 0.1,
+  "clips": [
+    {"name": "original juggling clip", "drill": "juggling", "result": "tracking-revision/clip-0-result.json", "reference": "manual-review.json"},
+    {"name": "additional juggling clip 1", "drill": "juggling", "result": "tracking-revision/clip-1-result.json", "reference": "additional-clips/clip-1-reference.json"},
+    {"name": "additional juggling clip 2", "drill": "juggling", "result": "tracking-revision/clip-2-result.json", "reference": "additional-clips/clip-2-reference.json"},
+    {"name": "additional juggling clip 3", "drill": "juggling", "result": "tracking-revision/clip-3-result.json", "reference": "additional-clips/clip-3-reference.json"}
+  ]
+}
