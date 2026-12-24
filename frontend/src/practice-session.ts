@@ -1,7 +1,7 @@
 import { drills } from "./drill-catalog";
 
 export type SessionMinutes = 5 | 10 | 15;
-export type SessionFocus = "mix" | "juggling" | "side-to-side" | "toe-taps";
+export type SessionFocus = "mix" | "juggling" | "side-to-side" | "toe-taps" | "close-control";
 export type SessionStage =
   | { kind: "practice"; drillId: string; seconds: number }
   | { kind: "rest"; seconds: number };
@@ -22,7 +22,7 @@ export function planSession(
   focus: SessionFocus,
 ): SessionStage[] {
   const total = minutes * 60;
-  const count = minutes === 5 ? 2 : 3;
+  const count = minutes === 5 ? 2 : minutes === 10 ? 3 : 4;
   const selected =
     focus === "mix"
       ? ids.slice(0, count)

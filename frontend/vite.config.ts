@@ -11,6 +11,7 @@ export default defineConfig({
         live: "live.html",
         dribbling: "dribbling.html",
         toeTaps: "toe-taps.html",
+        closeControl: "close-control.html",
       },
     },
   },

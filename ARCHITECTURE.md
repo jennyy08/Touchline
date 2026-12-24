@@ -223,3 +223,10 @@ The timer does not record footage or claim to measure performance.
 history layer. `session.ts` owns timer transitions and the guided-session UI;
 practice time accumulates only while the timer runs, and tab hiding pauses it.
 Completed history is separate from analysis results and is local to the browser.
+
+Close-control uploads reuse the timestamped video, YOLO ball detector, static-
+scene filter, Kalman tracker, and synchronized player. `juggling/close_control.py`
+contains the separate visible-side-change rule; it does not infer depth or count
+foot contacts. `frontend/src/close-control.ts` owns setup and replay, while
+`close-control.css` owns the page style. The two marker positions are normalized
+in the upright video frame, so the UI and analyzer use the same coordinates.

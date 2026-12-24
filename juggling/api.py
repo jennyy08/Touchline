@@ -135,16 +135,18 @@ def release_analysis():
 @app.post("/api/jobs", status_code=202)
 async def create_job(file: UploadFile = File(...), drill: str = Form("juggling"), setup: str = Form("{}")):
     global uploads_in_progress
-    if drill not in ("juggling", "side_to_side", "toe_taps"):
+    if drill not in ("juggling", "side_to_side", "toe_taps", "close_control"):
         await file.close()
         raise HTTPException(422, "Unknown drill.")
     if not (file.filename or "").lower().endswith((".mov", ".mp4", ".m4v")):
         await file.close()
         raise HTTPException(415, "Choose a MOV or MP4 video file.")
     drill_setup = None
-    if drill == "side_to_side":
+    if drill in ("side_to_side", "close_control"):
         try:
             drill_setup = DrillSetup.model_validate_json(setup)
+            if drill == "close_control" and drill_setup.markers is None:
+                raise ValueError("Select both markers before analysis.")
         except ValueError as exc:
             await file.close()
             raise HTTPException(422, f"Invalid practice setup: {exc}")

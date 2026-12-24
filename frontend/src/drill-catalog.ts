@@ -93,6 +93,31 @@ export const drills: Drill[] = [
     preview: "/previews/toe-taps.mp4",
     poster: "/previews/toe-taps.jpg",
   },
+  {
+    id: "close-control",
+    name: "Close control",
+    focus: "Ball movement",
+    description:
+      "Work between two markers, moving the ball forward, back, and across the space.",
+    equipment: "One ball · two visible markers",
+    space: "A clear area around both markers",
+    steps: [
+      "Place two markers where both are visible to the camera.",
+      "Move the ball forward and back near one side, then work across to the other.",
+      "Keep the ball close enough to change direction; reset when needed.",
+    ],
+    camera:
+      "Keep the camera fixed and both markers visible. An elevated view makes forward/back movement easier to see, although this first analysis measures only visible left/right changes.",
+    measures: [
+      "Visible left/right ball transitions",
+      "Tracking evidence and replayable gaps",
+    ],
+    limitation:
+      "This does not count forward/back repetitions or grade ball control. Hidden or mis-tracked movement can change the estimate.",
+    analysis: "/close-control.html",
+    preview: "/previews/close-control.mp4",
+    poster: "/previews/close-control.jpg",
+  },
 ];
 export const findDrill = (id: string | null) =>
   drills.find((drill) => drill.id === id);

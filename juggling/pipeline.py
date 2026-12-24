@@ -13,6 +13,7 @@ from .appearance import AppearanceBridge
 from .counting import count_touches, add_audio_evidence
 from .audio import onsets
 from .dribbling import analyze_dribbling
+from .close_control import analyze_close_control
 from .toe_taps import analyze_toe_taps
 from .shoe_motion import ShoeMotion
 from .dribble_scene import background, moving_detections
@@ -21,6 +22,8 @@ from .limits import Limits
 
 
 def analyze(source: Path, output: Path, models: Path, config=None, progress=lambda **kw: None, drill_setup=None, drill="juggling"):
+    if drill == "close_control" and (drill_setup is None or drill_setup.markers is None):
+        raise ValueError("Select both markers before close-control analysis.")
     config = config or Config()
     output.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
@@ -103,6 +106,9 @@ def analyze(source: Path, output: Path, models: Path, config=None, progress=lamb
             result = analyze_toe_taps(samples)
         elif drill_setup is None:
             result = add_audio_evidence(count_touches(samples, config), samples, heard, config)
+        elif drill == "close_control":
+            result = {"drill": "close_control", "close_control": analyze_close_control(samples, width, drill_setup),
+                      "estimated_count": 0, "events": [], "floor_y": None, "heard_count": 0}
         else:
             result = {"drill": "side_to_side", "dribbling": analyze_dribbling(samples, width, drill_setup),
                       "estimated_count": 0, "events": [], "floor_y": None, "heard_count": 0}
@@ -141,7 +147,10 @@ def analyze(source: Path, output: Path, models: Path, config=None, progress=lamb
         result["warnings"].append("No supported touches found. This does not mean no touches occurred.")
     if drill_setup is not None:
         result['warnings'] = [w for w in result['warnings'] if not w.startswith('Hidden contacts')]
-        result['warnings'].append('Experimental side-to-side analysis. Detection errors may create or hide turns; inspect the overlay.')
+        if drill == "close_control":
+            result['warnings'].append('Experimental close-control observations. Side changes may be missed or spurious when ball tracking is wrong; inspect the overlay.')
+        else:
+            result['warnings'].append('Experimental side-to-side analysis. Detection errors may create or hide turns; inspect the overlay.')
     if drill == "toe_taps":
         result['warnings'] = ["Experimental toe-tap estimates, not verified physical contacts.",
             "Counts require an observed ball and an approach confirmed by multiple toe observations. Occlusion, cropped feet and depth can cause misses or extra events.",
