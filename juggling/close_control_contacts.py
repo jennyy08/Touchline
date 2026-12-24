@@ -16,6 +16,7 @@ class ContactConfig:
     episode_gap_seconds: float = 0.3
     distinct_side_margin_diameters: float = 0.2
     minimum_side_observations: int = 2
+    minimum_ambiguous_observations: int = 2
 
 
 def contact_candidates(samples, config=None):
@@ -41,13 +42,10 @@ def contact_candidates(samples, config=None):
         ) else "unclear"
         observations.append((sample, side, near))
 
-    # Unclear frames often occur between clear observations of the same foot.
-    # They must not become a string of duplicate "contacts" around one overlap.
+    # Keep clear-foot runs separate. An unclear frame inside a run marks local
+    # uncertainty; it does not erase the whole run's useful nearby-foot cue.
     clear = [item for item in observations if item[1] != "unclear"]
-    ambiguous = [item for item in observations if item[1] == "unclear" and
-                 not any(item[0].get("segment") == nearby[0].get("segment") and
-                         abs(item[0]["time"] - nearby[0]["time"]) <= c.episode_gap_seconds
-                         for nearby in clear)]
+    ambiguous = [item for item in observations if item[1] == "unclear"]
     episodes = []
     current = []
     for observation in clear:
@@ -62,16 +60,38 @@ def contact_candidates(samples, config=None):
         current.append(observation)
     if current:
         episodes.append(current)
+
+    clear_episodes = episodes[:]
+    # A sustained unclear run between clear episodes is still a replayable
+    # interval. Single unclear samples near a clear run are usually pose jitter.
+    def near_clear(item):
+        return any(nearby[0].get("segment") == item[0].get("segment") and
+                   abs(nearby[0]["time"] - item[0]["time"]) <= c.episode_gap_seconds
+                   for nearby in clear)
+
+    uncovered = [item for item in ambiguous if not any(
+        episode[0][0].get("segment") == item[0].get("segment") and
+        episode[0][0]["time"] <= item[0]["time"] <= episode[-1][0]["time"]
+        for episode in clear_episodes)]
     current = []
-    for observation in ambiguous:
+    for observation in uncovered:
         sample = observation[0]
         if current and (sample.get("segment") != current[-1][0].get("segment") or
                         sample["time"] - current[-1][0]["time"] > c.episode_gap_seconds):
-            episodes.append(current)
+            if len(current) >= c.minimum_ambiguous_observations or not near_clear(current[0]):
+                episodes.append(current)
             current = []
         current.append(observation)
     if current:
-        episodes.append(current)
+        if len(current) >= c.minimum_ambiguous_observations or not near_clear(current[0]):
+            episodes.append(current)
+
+    unclear_episodes = [episode for episode in episodes if episode[0][1] == "unclear"]
+    episodes = [episode for episode in episodes if not (
+        episode[0][1] != "unclear" and len(episode) < c.minimum_side_observations and
+        any(unclear[0][0].get("segment") == episode[0][0].get("segment") and
+            unclear[0][0]["time"] <= episode[0][0]["time"] <= unclear[-1][0]["time"]
+            for unclear in unclear_episodes))]
 
     candidates = []
     for episode in episodes:
@@ -85,6 +105,13 @@ def contact_candidates(samples, config=None):
             "foot": label, "observed_frames": len(episode),
             "distance_diameters": round(min(best_distances.values()), 3),
             "reason": "near_ball_foot_landmarks" if label != "unclear" else "foot_assignment_unclear",
+            "ambiguous_times": [round(item[0]["time"], 3) for item in ambiguous
+                                if item[0].get("segment") == episode[0][0].get("segment") and
+                                episode[0][0]["time"] <= item[0]["time"] <= episode[-1][0]["time"]],
+            "both_feet_near_times": [round(item[0]["time"], 3) for item in observations
+                                     if len(item[2]) == 2 and
+                                     item[0].get("segment") == episode[0][0].get("segment") and
+                                     episode[0][0]["time"] <= item[0]["time"] <= episode[-1][0]["time"]],
         })
     candidates.sort(key=lambda item: item["time"])
     for index, candidate in enumerate(candidates, 1):

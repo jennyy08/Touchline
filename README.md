@@ -331,6 +331,11 @@ is near the observed ball. Click one to replay it with ball and foot landmarks.
 The cues are neither confirmed touches nor a touch count, and an ambiguous
 interval does not force a left/right label. Older saved jobs need reanalysis to
 show these cues.
+Sustained periods where both feet are similarly close appear as **foot unclear**
+intervals. A longer left/right interval also flags the specific observed moments
+when both feet appear near the ball; its side describes nearby landmarks, not
+the foot responsible for every possible touch inside it. Ball positions that
+are only predicted during a tracking gap never create foot-use evidence.
 Select a cue, replay it, and choose left touch, right touch, unclear touch, or
 no touch. Use **Next unchecked cue** to move through them. Long intervals can
 contain several touches, so pause near any touch the cue did not isolate and

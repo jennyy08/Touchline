@@ -30,6 +30,8 @@ interface FootCandidate {
   foot: "left" | "right" | "unclear";
   observed_frames: number;
   reason: string;
+  ambiguous_times?: number[];
+  both_feet_near_times?: number[];
 }
 interface CloseResult extends Result {
   drill: "close_control";
@@ -127,7 +129,7 @@ function renderCueReview() {
   $("cue-review-summary").textContent = `${summary.reviewed}/${cues.length} cues checked · ${summary.left} left · ${summary.right} right · ${summary.unclear} unclear touches · ${summary.rejected} ruled out${summary.stale ? ` · ${summary.stale} saved decisions no longer match this analysis` : ""}. These are decisions on cues, not a complete touch count.`;
   const selected = selectedCue();
   $("cue-selection").textContent = selected
-    ? `${selected.start.toFixed(1)}–${selected.end.toFixed(1)}s selected · ${cueVerdict(review, selected) ? verdictName(cueVerdict(review, selected)!) : "unchecked"}. Replay and choose what you actually saw.`
+    ? `${selected.start.toFixed(1)}–${selected.end.toFixed(1)}s selected · ${cueVerdict(review, selected) ? verdictName(cueVerdict(review, selected)!) : "unchecked"}.${selected.both_feet_near_times?.length ? ` Both feet appear near the ball around ${selected.both_feet_near_times.slice(0, 3).map((time) => time.toFixed(1) + "s").join(", ")}; the suggested foot may be wrong.` : ""} Replay and choose what you actually saw.`
     : "Select an interval, then replay it before deciding.";
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-verdict], #cue-clear")) {
     button.disabled = !selected;
@@ -138,7 +140,7 @@ function renderCueReview() {
   for (const candidate of cues) {
     const button = document.createElement("button");
     const decision = cueVerdict(review, candidate);
-    button.textContent = `${candidate.start.toFixed(1)}–${candidate.end.toFixed(1)}s · ${candidate.foot === "unclear" ? "foot unclear" : candidate.foot + " foot nearby"}${candidate.observed_frames === 1 ? " · one observed frame" : ""}${decision ? ` · Reviewed: ${verdictName(decision)}` : ""}`;
+    button.textContent = `${candidate.start.toFixed(1)}–${candidate.end.toFixed(1)}s · ${candidate.foot === "unclear" ? "foot unclear" : candidate.foot + " foot nearby"}${candidate.both_feet_near_times?.length && candidate.foot !== "unclear" ? " · both feet near briefly" : ""}${candidate.observed_frames === 1 ? " · one observed frame" : ""}${decision ? ` · Reviewed: ${verdictName(decision)}` : ""}`;
     button.classList.toggle("selected", candidate.id === selectedCueId);
     button.classList.toggle("reviewed", decision !== null);
     button.onclick = () => { selectedCueId = candidate.id; player.seek(Math.max(0, candidate.start - 0.2)); renderCueReview(); };
