@@ -343,6 +343,12 @@ choose **Add missed touch at playhead**; its time can be adjusted afterward.
 The cue verdicts and manually added touches are saved with your review and
 included in its JSON export. A verdict means at least one touch was seen in
 that interval; the app does not turn cue verdicts into a session touch total.
+To compare an exported review with an analysis without confusing broad cues
+for touch events, run
+`PYTHONPATH=. .venv/bin/python scripts/compare_close_control_review.py RESULT REVIEW`.
+It reports which player markers fall inside cue intervals (±0.10 s by default),
+which fall in tracking gaps, and where a cue's suggested foot disagrees with
+the review. This is interval coverage, not touch accuracy.
 It saves locally in this browser by video hash and can be exported/imported as
 JSON. These are player annotations, separate from the automatic result; the app
 does not yet verify physical touches or diagnose loss of control automatically.
