@@ -30,6 +30,10 @@ reanalyzed with the new rule; clips 2–4 ran through the complete new mode.
 | drill4 | 767 | 750 / 10 / 7 | 8 | — | 65.0 s |
 | drill.mov (orange markers) | 916 | 842 / 63 / 11 | 8 | 9 | 82.0 s |
 
+The table records the original baseline. A later [appearance-bridge trial](appearance-bridge.md)
+on `drill.mov` recovers the suspected 25-second crossing and reports its
+remaining event-level uncertainty separately.
+
 The later `drill.mov` clip has two orange markers, at approximately x=0.293
 and x=0.662 of the frame. The same marker-selection UI supports these and the
 earlier black remotes; marker color is not an input to the algorithm. I

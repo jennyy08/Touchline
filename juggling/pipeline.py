@@ -43,7 +43,8 @@ def analyze(source: Path, output: Path, models: Path, config=None, progress=lamb
         pose = PoseDetector(models, config) if drill_setup is None or drill == "close_control" else None
     tracker = BallTracker(config)
     contact_config = ContactConfig() if drill == "close_control" else None
-    appearance = AppearanceBridge(config) if config.appearance_enabled and drill_setup is None and drill != "toe_taps" else None
+    appearance = AppearanceBridge(config, conservative=drill == "close_control") if config.appearance_enabled and (
+        drill_setup is None or drill == "close_control") and drill != "toe_taps" else None
     with performance.phase('background'):
         reference = background(source, progress, max_seconds=limits.duration_seconds) if drill_setup is not None else None
     shoe_motion = ShoeMotion() if drill == "toe_taps" else None

@@ -22,8 +22,14 @@ def compare_review_to_cues(result, review, tolerance_seconds=0.1):
 
     uncovered = []
     side_disagreements = []
+    strict_coverage = 0
+    edge_only = []
     for marker in markers:
         matches = matched_cues(marker)
+        if any(cue["start"] <= marker["time"] <= cue["end"] for cue in cues):
+            strict_coverage += 1
+        elif matches:
+            edge_only.append({"time": marker["time"], "foot": marker["label"]})
         if not matches:
             nearest = min(samples, key=lambda sample: abs(sample["time"] - marker["time"])) if samples else None
             uncovered.append({"time": marker["time"], "foot": marker["label"],
@@ -45,7 +51,9 @@ def compare_review_to_cues(result, review, tolerance_seconds=0.1):
         "reviewed_contacts": len(markers),
         "review_last_contact_seconds": markers[-1]["time"] if markers else None,
         "cue_intervals": len(cues),
+        "markers_inside_interval_strict": strict_coverage,
         "markers_inside_interval": len(markers) - len(uncovered),
+        "markers_near_interval_edge_only": edge_only,
         "uncovered_markers": uncovered,
         "side_disagreements": side_disagreements,
         "multi_marker_cue_ids": multi_marker_cues,

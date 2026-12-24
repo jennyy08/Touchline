@@ -23,6 +23,8 @@ def test_interval_coverage_keeps_missing_and_foot_conflict_separate():
     comparison = compare_review_to_cues(result, review)
     assert comparison["reviewed_contacts"] == 3
     assert comparison["markers_inside_interval"] == 2
+    assert comparison["markers_inside_interval_strict"] == 2
+    assert comparison["markers_near_interval_edge_only"] == []
     assert comparison["uncovered_markers"] == [
         {"time": .5, "foot": "right_foot", "nearest_track_status": "predicted"}]
     assert comparison["side_disagreements"] == [
@@ -36,3 +38,13 @@ def test_rejects_review_of_different_video():
     review["video_sha256"] = "other"
     with pytest.raises(ValueError, match="different video"):
         compare_review_to_cues(result, review)
+
+
+def test_reports_marker_covered_only_by_edge_tolerance():
+    result, review = fixture()
+    review["markers"] = [{"time": .95, "label": "left_foot"}]
+    comparison = compare_review_to_cues(result, review)
+    assert comparison["markers_inside_interval"] == 1
+    assert comparison["markers_inside_interval_strict"] == 0
+    assert comparison["markers_near_interval_edge_only"] == [
+        {"time": .95, "foot": "left_foot"}]

@@ -63,3 +63,7 @@ The script checks that both files refer to the same video and reports uncovered
 markers with the nearest tracking status. A quick experiment splitting cues at
 ball-to-foot distance minima created many extra unmatched candidate events;
 that heuristic was not added to the app.
+
+A subsequent [appearance-bridge trial](close-control/appearance-bridge.md)
+improves ball tracking and records a separate before/after comparison. It does
+not establish individual touch accuracy.

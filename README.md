@@ -328,6 +328,12 @@ visible left/right foot contacts, contacts with an unclear foot, control breaks,
 and recoveries at video times.
 New analyses also list **Foot-use cues**: intervals where a detected foot outline
 is near the observed ball. Click one to replay it with ball and foot landmarks.
+For close-control clips, short-lived grayscale appearance matching can bridge
+detector misses when the ball's image texture still matches. The playback status
+names these frames **Ball matched by appearance** and draws a teal box; it does
+not treat motion-only predictions as contact evidence. Close-control matching
+keeps the most recent detector template, requires consecutive frame evidence,
+and rejects large one-frame jumps so room objects do not become the ball.
 The cues are neither confirmed touches nor a touch count, and an ambiguous
 interval does not force a left/right label. Older saved jobs need reanalysis to
 show these cues.
@@ -347,8 +353,9 @@ To compare an exported review with an analysis without confusing broad cues
 for touch events, run
 `PYTHONPATH=. .venv/bin/python scripts/compare_close_control_review.py RESULT REVIEW`.
 It reports which player markers fall inside cue intervals (±0.10 s by default),
-which fall in tracking gaps, and where a cue's suggested foot disagrees with
-the review. This is interval coverage, not touch accuracy.
+which are only near an interval edge, which fall in tracking gaps, and where a
+cue's suggested foot disagrees with the review. This is interval coverage, not
+touch accuracy.
 It saves locally in this browser by video hash and can be exported/imported as
 JSON. These are player annotations, separate from the automatic result; the app
 does not yet verify physical touches or diagnose loss of control automatically.

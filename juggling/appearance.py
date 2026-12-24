@@ -8,8 +8,9 @@ import numpy as np
 
 
 class AppearanceBridge:
-    def __init__(self, config):
+    def __init__(self, config, *, conservative=False):
         self.config = config
+        self.conservative = conservative
         self.template = None
         self.box = None
         self.anchor_time = None
@@ -22,7 +23,8 @@ class AppearanceBridge:
         self.gray = cv2.cvtColor(cv2.resize(image, None, fx=self.scale, fy=self.scale), cv2.COLOR_BGR2GRAY)
         if (self.template is None or self.anchor_time is None
                 or time - self.anchor_time > self.config.appearance_horizon_seconds
-                or time - self.last_time > self.config.prediction_seconds):
+                or time - self.last_time > (self.config.close_control_appearance_gap_seconds
+                                           if self.conservative else self.config.prediction_seconds)):
             return detections
         box = self.box * self.scale
         size = box[2:] - box[:2]
@@ -48,6 +50,13 @@ class AppearanceBridge:
         score, matched_box = best
         match_center = (matched_box[:2] + matched_box[2:]) / 2
         match_size = float(np.mean(matched_box[2:] - matched_box[:2]))
+        if self.conservative:
+            previous_center = (self.box[:2] + self.box[2:]) / 2
+            previous_diameter = max(float(np.mean(self.box[2:] - self.box[:2])), 1)
+            frame_steps = max(1.0, (time - self.last_time) * 30)
+            if (np.linalg.norm(match_center - previous_center) > previous_diameter *
+                    self.config.close_control_appearance_max_step_diameters * frame_steps):
+                return detections
         if detections:
             # Only repair an inflated box when image evidence agrees on location.
             nearest = min(detections, key=lambda d: np.linalg.norm(
@@ -99,8 +108,10 @@ class AppearanceBridge:
             self.template = None
             self.anchor_time = None
             return
-        self.template = patch.copy()
         self.box = box
         self.last_time = time
         if sample.get('source') == 'detector':
+            self.template = patch.copy()
             self.anchor_time = time
+        elif not self.conservative:
+            self.template = patch.copy()
