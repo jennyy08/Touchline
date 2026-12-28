@@ -65,7 +65,7 @@ def run(path, url, realtime, feet):
         for event in final['new_events']:
             if realtime:delays.append(time.perf_counter()-started-event['time'])
         elapsed=time.perf_counter()-started
-    config=replace(Config(),image_size=320,pose_size=320,audio_enabled=False,
+    config=replace(Config(), live_vision=True, image_size=320,pose_size=320,audio_enabled=False,
                    foot_model='' if feet=='off' else Config().foot_model)
     offline=count_touches(samples,config)
     if final['events']!=offline['events']:raise AssertionError('WebSocket and offline wrapper differ on identical samples')
@@ -86,12 +86,14 @@ def main():
     parser.add_argument('--feet',choices=['off','near','all'],default='off')
     parser.add_argument('--all-frames',action='store_true',help='Do not simulate real-time dropping')
     parser.add_argument('--videos',type=Path,default=Path.home()/'Downloads')
+    parser.add_argument('--cache-dir',type=Path,default=Path('.runtime/live-replay'),
+                        help='Private observation cache for a paired replay')
     parser.add_argument('--output',type=Path,default=Path('validation/live-revision/websocket-replay.json'))
     args=parser.parse_args();paths=sources(args.videos);results=[]
     for clip in args.clips:
         report=run(paths[clip],args.url,not args.all_frames,args.feet)
         # Keep samples local for further numerical inspection; commit compact metrics/events.
-        cache=Path('.runtime/live-replay');cache.mkdir(parents=True,exist_ok=True)
+        cache=args.cache_dir;cache.mkdir(parents=True,exist_ok=True)
         (cache/f'clip-{clip}-{args.feet}-{not args.all_frames}.json').write_text(json.dumps(report))
         report.pop('samples');report.update(clip=clip,reference_total=TOTALS[clip])
         if clip == 0:
@@ -99,7 +101,7 @@ def main():
             report['original_event_comparison']=compare({
                 **report,'video':{'sha256':report['video_sha256']},'tracking_summary':{},
                 'runtime_seconds':report['elapsed_seconds'],
-                'config':replace(Config(),image_size=320,pose_size=320,audio_enabled=False,
+                'config':replace(Config(), live_vision=True, image_size=320,pose_size=320,audio_enabled=False,
                                  foot_model='' if args.feet=='off' else Config().foot_model).to_dict(),
             },reference)
         results.append(report);args.output.parent.mkdir(parents=True,exist_ok=True)

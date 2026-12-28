@@ -51,15 +51,25 @@ upload page. If you start the server on another port, use that port in the URL.
 4. **Stop session** releases the camera and closes the last contact window. A
    last supported touch may appear when stopping.
 
-No microphone or session recording is used yet. Frames stay in memory on this
-computer and are not saved by the live endpoint. Use a current Chrome or Safari
-on localhost if your embedded browser does not support camera access. The
-physical-camera permission flow has not been exercised in this development run.
+**Sound assist** is optional and resets to off after each session. Check it
+before starting the camera to allow microphone access. A browser audio worklet
+measures short impacts locally. No audio leaves the browser or gets saved.
+Camera frames go to the local live endpoint in memory. Stop releases both tracks.
+If you decline microphone permission, restart with sound assist unchecked.
+
+The score shows the visual and sound-assisted contributions separately. After
+four visual contacts, the app checks impacts against recent rhythm and tracking
+gaps. Other players, claps or floor bounces can fool it. The delay under the
+score measures from the estimated contact on the session clock to the UI
+update. It includes time waiting for supporting frames. It excludes camera
+hardware latency and the screen's next paint. See the [seven-clip comparison
+and replay instructions](validation/live-revision/IMPACTS.md).
 
 The server is **localhost-only, with no authentication**. It accepts one live
 session or upload job at a time. Live uses CPU, 320 ball/body inputs and no
 detailed foot model; uploads retain 640 inputs and detailed feet. Both use the
-same causal visual counter. The offline audio pass remains separate.
+same causal visual counter. The webcam profile adds early floor and sparse-frame
+checks. The uploaded-video audio pass uses a separate whole-clip detector.
 
 Read [live validation and limitations](validation/live-revision/LIVE.md),
 [streaming-counter regression](validation/live-revision/STREAMING.md), and the

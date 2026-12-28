@@ -1,10 +1,12 @@
 # First live webcam milestone
 
+These are the original camera-only measurements. See [the follow-up](IMPACTS.md) for the current live settings and opt-in browser sound assist.
+
 The app now has a separate **Live practice** page (`/live.html`) with camera
 start/stop, an estimated visual count, observed/predicted/lost status, recent
 contact/review events, a remembered overlay toggle and processed-FPS/round-trip
 readouts. Tracking view uses the exact analyzed frame; plain preview uses the
-camera directly. No microphone, recording or dribble mode is implemented here.
+camera directly. This initial benchmark used the camera alone.
 
 ## Start and try it
 

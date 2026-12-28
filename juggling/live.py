@@ -14,7 +14,7 @@ from .live_settings import FootSchedule, LiveSettings
 
 class LiveAnalyzer:
     def __init__(self, models, feet='off'):
-        self.config = replace(Config(), image_size=320, pose_size=320, audio_enabled=False,
+        self.config = replace(Config(), live_vision=True, image_size=320, pose_size=320, audio_enabled=False,
                               foot_model='' if feet == 'off' else Config().foot_model)
         self.ball = BallDetector(models, self.config)
         self.pose = PoseDetector(models, self.config)

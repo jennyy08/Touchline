@@ -33,7 +33,9 @@ class StreamingCounter:
             self.pending.append(sample)
         while self.samples and now - self.samples[0]['time'] > self.floor_history_seconds:
             self.samples.popleft()
-        self.floor = estimate_floor(list(self.samples))
+        self.floor = estimate_floor(
+            list(self.samples), allow_early=self.config.live_vision and not self.config.foot_model
+        )
         return self._confirm(now)
 
     def _confirm(self, now, ending=False):
@@ -44,7 +46,7 @@ class StreamingCounter:
             # Include a following lost frame for the special top-exit rule, but
             # never observed velocity evidence beyond the outgoing window.
             nearby = [s for s in self.samples if target['time'] - window - 1e-6 <= s['time']]
-            candidates = contact_candidates(nearby, self.config, self.floor)
+            candidates = contact_candidates(nearby, self.config, self.floor, target_frame=target["frame"])
             event = next((e for e in candidates if e['frame'] == target['frame']), None)
             if event is None:
                 continue

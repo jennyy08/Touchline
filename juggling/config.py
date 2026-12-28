@@ -53,5 +53,9 @@ class Config:
     close_control_appearance_max_step_diameters: float = 0.65
     device: str = "cpu"  # CPU is predictable on macOS; MPS can be selected in CLI.
 
+    # The webcam drops stale frames and uses a low-resolution ankle-only pose.
+    # Uploaded video keeps the established evidence requirements.
+    live_vision: bool = False
+
     def to_dict(self):
         return asdict(self)

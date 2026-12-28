@@ -2,6 +2,8 @@ import layout from "./live-layout.html?raw";
 import "./style.css";
 import "./live.css";
 import { framePacket, FrameFlight } from "./live-protocol";
+import meterUrl from "./live-meter.ts?worker&url";
+import { ImpactDetector, SoundAssist } from "./live-impact";
 
 document.querySelector("#app")!.innerHTML = layout;
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,6 +12,51 @@ const overlay = el<HTMLCanvasElement>("live-overlay");
 const toggle = el<HTMLInputElement>("live-show-overlay");
 const start = el<HTMLButtonElement>("live-start");
 const stop = el<HTMLButtonElement>("live-stop");
+const mic = el<HTMLInputElement>("live-mic");
+const evidence = el("live-evidence");
+let context: AudioContext | null = null;
+let assist: SoundAssist | null = null;
+let micOrigin = 0;
+
+function closeMic() {
+  const current = context;
+  context = null;
+  if (current) void current.close().catch(() => {});
+  stream?.getAudioTracks().forEach(track => track.stop());
+}
+
+async function prepareMic(session: AudioContext, input: MediaStream) {
+  await session.audioWorklet.addModule(meterUrl);
+  if (session !== context) return;
+  const source = session.createMediaStreamSource(input);
+  const meter = new AudioWorkletNode(session, "impact-meter", {
+    channelCount: 1, channelCountMode: "explicit",
+  });
+  const detector = new ImpactDetector();
+  meter.port.onmessage = ({ data }) => {
+    if (context !== session || !assist || !active || stopping || data.time < micOrigin) return;
+    const peak = detector.update(data.time - micOrigin, data.energy);
+    if (peak !== null) assist.impact(peak);
+  };
+  const unavailable = () => {
+    if (context !== session || stopping) return;
+    closeMic();
+    fail("Microphone stopped. Only visual touches will be added from now on.");
+  };
+  meter.onprocessorerror = unavailable;
+  const track = input.getAudioTracks()[0];
+  if (!track || track.readyState !== "live") throw new Error("Missing microphone");
+  track.onended = unavailable;
+  source.connect(meter);
+  meter.connect(session.destination); // Worklet emits silence.
+}
+
+function score(visual: number) {
+  const extra = assist?.heard ?? 0;
+  el("live-count").textContent = String(visual + extra);
+  evidence.textContent = assist ? `${visual} visual · ${extra} sound-assisted` : "Visual evidence only";
+}
+
 const capture = document.createElement("canvas");
 const flight = new FrameFlight();
 let stream: MediaStream | null = null;
@@ -35,6 +82,7 @@ function fail(message: string) {
 function cleanup() {
   ++generation; // Invalidate permission promises and replies from the old session.
   active = false;
+  closeMic(); assist = null; mic.checked = false; mic.disabled = false;
   clearTimeout(timer); clearTimeout(watchdog);
   stream?.getTracks().forEach(t => t.stop());
   stream = null; video.srcObject = null;
@@ -65,10 +113,10 @@ async function captureFrame(token: number) {
     sentAt = performance.now();
     const blob = await new Promise<Blob>((resolve, reject) => capture.toBlob(b => b ? resolve(b) : reject(new Error("Camera frame could not be encoded.")), "image/jpeg", .85));
     const packet = framePacket((sentAt - origin) / 1000, await blob.arrayBuffer());
-    if (token !== generation || socket?.readyState !== WebSocket.OPEN) { flight.complete(); return; }
+    if (token !== generation || socket?.readyState !== WebSocket.OPEN) return;
     socket.send(packet);
     watchdog = window.setTimeout(() => { fail("Analysis timed out. Check the server and restart."); socket?.close(); cleanup(); }, 15000);
-  } catch (error) { fail(String(error)); socket?.close(); cleanup(); }
+  } catch (error) { if (token === generation) { fail(String(error)); socket?.close(); cleanup(); } }
 }
 type Contact = {time: number; status: string; reason: string};
 function events(rows: Contact[]) {
@@ -100,17 +148,40 @@ function draw(sample: {status: string; box: number[] | null; pose: Record<string
 start.onclick = async () => {
   const token = ++generation;
   socket = null;
+  const sound = mic.checked;
+  mic.disabled = true;
   start.disabled = true; stop.disabled = false; stopping = false;
   el("live-error").hidden = true;
-  el("live-count").textContent = "0";
+  score(0);
   el("live-events").replaceChildren();
-  el("live-state").textContent = "Requesting camera permission…";
+  el("live-feedback").textContent = "Waiting for a touch";
+  el("live-state").textContent = sound ? "Requesting camera and microphone access…" : "Requesting camera permission…";
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access needs localhost in a supported browser.");
-    const acquired = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:false});
+    if (sound) {
+      context = new AudioContext();
+      await context.resume();
+      if (token !== generation || stopping) return;
+    }
+    const acquired = await navigator.mediaDevices.getUserMedia({
+      video: { width: {ideal:1280}, height: {ideal:720}, frameRate: {ideal:30,max:30} },
+      audio: sound && { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
     if (token !== generation || stopping) { acquired.getTracks().forEach(t=>t.stop()); return; }
-    stream = acquired; video.srcObject = stream; await video.play();
+    stream = acquired;
+    video.srcObject = new MediaStream(acquired.getVideoTracks());
+    await video.play();
     if (token !== generation || stopping) return;
+    if (sound && context) {
+      try {
+        await prepareMic(context, acquired);
+      } catch {
+        if (token !== generation || stopping) return;
+        closeMic();
+        fail("Sound assist is unavailable. Continuing with camera only.");
+      }
+      if (token !== generation || stopping) return;
+    }
     el("camera-placeholder").hidden = true;
     el("live-state").textContent = "Loading local models…";
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/live`);
@@ -122,28 +193,53 @@ start.onclick = async () => {
       const reply = JSON.parse(message.data);
       if (reply.type === "ready") {
         clearTimeout(watchdog); active = true; origin = performance.now(); lastReply = 0; lastFrameTime = -1;
+        if (context && context.state !== "running") {
+          closeMic();
+          fail("Sound assist paused. Continuing with visual tracking only.");
+        }
+        if (context && !stopping) {
+          micOrigin = context.currentTime;
+          assist = new SoundAssist();
+          score(0);
+        }
         view();
         if (stopping) sendStop(); else void captureFrame(token);
       } else if (reply.type === "frame") {
         clearTimeout(watchdog); flight.complete();
         const now = performance.now();
         const fps = lastReply ? 1000 / (now-lastReply) : 0; lastReply = now;
-        el("live-count").textContent = String(reply.count);
+        const additions = !stopping && context && assist
+          ? assist.update(reply.sample, reply.new_events, reply.floor_y) : [];
+        score(reply.count);
         el("live-state").textContent = reply.sample.status === "lost" ? "Tracking lost · hidden touches may be missed" : reply.sample.status === "predicted" ? "Ball predicted · waiting for observation" : reply.floor_y === null ? "Finding floor · contacts may need review" : "Ball observed";
         el("live-metrics").textContent = `${fps.toFixed(1)} processed fps · ${Math.round(now-sentAt)} ms round trip`;
-        draw(reply.sample); events(reply.new_events);
+        draw(reply.sample);
+        const contacts: Contact[] = [...additions, ...reply.new_events].sort((a, b) => a.time - b.time);
+        events(contacts);
+        const latest = contacts.filter(e => e.status === "counted").at(-1);
+        if (latest) {
+          const delay = Math.round(performance.now() - origin - latest.time * 1000);
+          el("live-feedback").textContent = `Last estimate: ${delay} ms after contact`;
+        }
         if (stopping) sendStop();
         else timer = window.setTimeout(() => void captureFrame(token), Math.max(0, 1000/30-(now-sentAt)));
       } else if (reply.type === "stopped") {
-        el("live-count").textContent = String(reply.count); events(reply.new_events);
+        score(reply.count); events(reply.new_events);
         el("live-state").textContent = "Session ended"; cleanup();
       } else if (reply.type === "error") { fail(reply.message); ws.close(); cleanup(); }
     };
     ws.onerror = () => { if (token === generation) fail("Could not connect to local analysis. Check that the server is running."); };
     ws.onclose = () => { if (token === generation) { if (!stopping && active) fail("Connection closed. Start a new session."); cleanup(); } };
-  } catch (error) { if (token===generation) { fail(error instanceof Error ? error.message : String(error)); cleanup(); } }
+  } catch (error) {
+    if (token === generation) {
+      const message = error instanceof Error ? error.message : String(error);
+      fail(sound ? `${message} Restart with sound assist off to use just the camera.` : message);
+      cleanup();
+    }
+  }
 };
 stop.onclick = () => {
+  closeMic();
   stopping = true; stop.disabled = true; clearTimeout(timer);
   el("live-state").textContent = "Finishing the last contact…";
   stream?.getTracks().forEach(t=>t.stop());
