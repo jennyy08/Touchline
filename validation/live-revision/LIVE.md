@@ -58,6 +58,27 @@ respectively. The separate WebSocket recording above stayed at 17 matches and
 one extra. These comparisons reuse cached observations and the same 150 ms
 matching tolerance. They measure counter changes only.
 
+### Missing ankles
+
+Live toe taps retries pose inference at 512 pixels when the 320-pixel pass
+misses both ankles and the ball is observed. Both passes use the same image
+and confidence threshold. A successful retry supplies the entire pose for that
+frame. Tracking gaps still interrupt a pending approach.
+
+Reprocessing the same 323, 297 and 207 frames from the three recordings triggered
+44 retries. On 28 frames the second pass recovered at least one ankle. Retry
+inference added an average of 0.90, 1.07 and 1.93 ms per processed frame
+respectively, including frames that skipped the retry. The first two clips
+kept 30 and 22 matches. On the separate recording, matches rose from 17 to 21
+out of 30 with one extra estimate in both cases. The retry size was selected
+using these recordings, so this is a development comparison.
+
+A fresh real-time WebSocket run on the separate recording processed 320 of
+333 frames at 28.8 FPS with 72 ms mean confirmation delay.
+It matched 23 contacts and produced three extra estimates using the same
+exclusion interval and tolerance. This run sampled different frames, so use
+the fixed-frame comparison above to isolate the retry's effect.
+
 ## Start and try it
 
 After installing `requirements-lock.txt` and building the frontend:

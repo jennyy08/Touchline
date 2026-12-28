@@ -50,6 +50,13 @@ class LiveAnalyzer:
         if not self.taps:
             self.appearance.accept(timestamp, track)
         pose, box = self.pose.detect_body(image)
+        # Retry only the current frame. Never carry an ankle through an
+        # occlusion or combine landmarks from two different person boxes.
+        if (self.taps and track['status'] == 'observed'
+                and 'left_ankle' not in pose and 'right_ankle' not in pose):
+            detail, detail_box = self.pose.detect_body(image, size=512)
+            if 'left_ankle' in detail or 'right_ankle' in detail:
+                pose, box = detail, detail_box
         if self.schedule.decide(timestamp, track, pose, box):
             pose.update(self.pose.feet.detect(image, box, self.config.landmark_threshold))
             self.feet_runs += 1

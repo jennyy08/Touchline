@@ -138,3 +138,42 @@ def test_moving_ball_or_stale_dip_cannot_rearm_stationary_ankle():
     counter = overlap()
     for t in [.45, .55, .6]:
         assert not counter.update(frame(t, -.7 if t == .45 else -.9))
+
+
+def test_pose_retry_requires_observed_ball_and_two_missing_ankles(monkeypatch):
+    from types import SimpleNamespace
+    import numpy as np
+    from juggling import live
+
+    image = np.zeros((200, 200, 3), dtype=np.uint8)
+    proposals = [{'box': [80, 80, 120, 120], 'score': .9}]
+    primary = {'left_knee': [101, 45]}
+    detail = {'left_ankle': [110, 78], 'right_ankle': [90, 100]}
+    calls = []
+
+    def detect(pic, *, size=None):
+        if pic is image:
+            calls.append(size)
+        return (detail if size else primary), None
+
+    monkeypatch.setattr(live, 'BallDetector', lambda *args: SimpleNamespace(detect=lambda pic: proposals))
+    monkeypatch.setattr(live, 'PoseDetector', lambda *args: SimpleNamespace(detect_body=detect))
+    analyzer = live.LiveAnalyzer(None, drill='toe_taps')
+    assert analyzer.process(image, 0)['sample']['pose'] == detail
+    assert calls == [None, 512]
+
+    # A failed second pass keeps the original body and never reuses old ankles.
+    detail.clear()
+    assert analyzer.process(image, .05)['sample']['pose'] == primary
+    assert calls == [None, 512, None, 512]
+    calls.clear()
+    primary['right_ankle'] = [100, 110]
+    analyzer.process(image, .1)
+    primary.clear()
+    proposals.clear()
+    assert analyzer.process(image, .15)['sample']['status'] == 'predicted'
+    assert calls == [None, None]
+    calls.clear()
+    proposals.append({'box': [80, 80, 120, 120], 'score': .9})
+    live.LiveAnalyzer(None).process(image, 0)
+    assert calls == [None]
