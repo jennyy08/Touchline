@@ -32,3 +32,12 @@ export class FrameFlight {
     this.latest = undefined;
   }
 }
+
+// Camera and presentation timestamps share performance.now()'s millisecond
+// clock. Callback dispatch may be a display refresh late even on a steady camera.
+export function frameTime(now: number, captureTime?: number, presentationTime?: number) {
+  for (const time of [captureTime, presentationTime]) {
+    if (time !== undefined && Number.isFinite(time) && time >= 0 && time <= now) return time;
+  }
+  return now;
+}

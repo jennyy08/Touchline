@@ -116,6 +116,35 @@ Each run had at most one unanswered frame and strictly increasing capture
 times. These short runs measure browser scheduling. Camera hardware, inference
 throughput and tap accuracy require separate measurements.
 
+### Camera timing through the local server
+
+The live client uses the camera capture timestamp, then presentation time
+when capture time is unavailable, and finally the local clock. The timestamp
+travels with the image through JPEG encoding. The counter requires at least
+30 ms between the first and confirming ankle observation. At 30 FPS, a late
+browser callback can make those observations appear only 16 ms apart.
+
+For a paired check, three practice videos were decoded upright to 640×426
+YUV420 at 30 FPS and supplied to Chromium as a virtual camera. The production
+page used the real localhost WebSocket, JPEG encoder and vision models.
+The browser recorded callback dispatch and camera capture times for each
+frame. After stopping, the live counter replayed the same observations once
+per clock. Each event was scored at its original source frame to keep the
+reference alignment fixed. The camera-time replay reproduced the server totals.
+
+| Recording | Processed frames | FPS | Reviewed taps | Matched, callback → camera | Extra, callback → camera |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| taps1 | 423 | 28.2 | 33 | 30 → 32 | 3 → 2 |
+| taps2 | 440 | 29.4 | 31 | 26 → 27 | 2 → 3 |
+| Separate recording | 326 | 26.9 | 30 | 25 → 25 | 1 → 1 |
+
+For each run, the median time offset from matching every tenth outgoing
+JPEG thumbnail to the source aligned the camera clock to the clip. The score
+uses the first pass through the video, the 150 ms one-to-one tolerance above
+and the same excluded occlusion on the separate recording. The labels are
+approximate. The clips have informed development. Hardware camera latency
+and accuracy on new players remain unmeasured.
+
 ## Start and try it
 
 After installing `requirements-lock.txt` and building the frontend:

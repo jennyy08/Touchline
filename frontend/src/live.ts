@@ -1,7 +1,7 @@
 import layout from "./live-layout.html?raw";
 import "./style.css";
 import "./live.css";
-import { framePacket, FrameFlight } from "./live-protocol";
+import { framePacket, FrameFlight, frameTime } from "./live-protocol";
 import meterUrl from "./live-meter.ts?worker&url";
 import { ImpactDetector, SoundAssist } from "./live-impact";
 
@@ -82,7 +82,7 @@ let stream: MediaStream | null = null;
 let socket: WebSocket | null = null;
 let active = false, stopping = false, generation = 0;
 let origin = 0, sentAt = 0, lastReply = 0, timer = 0;
-let lastFrameTime = -1;
+let lastFrameTime = -1, lastCapture = -1;
 let watchdog = 0;
 try { toggle.checked = localStorage.getItem("touchline:live-overlay") !== "false"; } catch {}
 function view() {
@@ -138,9 +138,10 @@ function sendLatest() {
 function watchCamera(token: number) {
   if (token !== generation || !active || stopping) return;
   if (typeof video.requestVideoFrameCallback === "function") {
-    cameraCallback = video.requestVideoFrameCallback(() => {
+    cameraCallback = video.requestVideoFrameCallback((_, metadata) => {
       watchCamera(token);
-      void captureFrame(token);
+      const time = frameTime(performance.now(), metadata.captureTime, metadata.presentationTime);
+      void captureFrame(token, time, metadata.mediaTime);
     });
   } else {
     timer = window.setTimeout(() => {
@@ -150,18 +151,18 @@ function watchCamera(token: number) {
   }
 }
 
-async function captureFrame(token: number) {
+async function captureFrame(token: number, capturedAt = performance.now(), mediaTime = video.currentTime) {
   if (token !== generation || stopping || !active || encoding || video.readyState < 2
-      || video.currentTime === lastFrameTime) return;
+      || mediaTime === lastFrameTime || capturedAt < origin || capturedAt <= lastCapture) return;
   encoding = true;
-  const capturedAt = performance.now();
+  lastCapture = capturedAt;
   encodeTimeout = window.setTimeout(() => { fail("Camera encoding timed out. Restart the session."); socket?.close(); cleanup(); }, 15000);
   try {
     const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
     staging.width = Math.round(video.videoWidth * scale);
     staging.height = Math.round(video.videoHeight * scale);
     staging.getContext("2d")!.drawImage(video, 0, 0, staging.width, staging.height);
-    lastFrameTime = video.currentTime;
+    lastFrameTime = mediaTime;
     const blob = await new Promise<Blob>((resolve, reject) => staging.toBlob(b => b ? resolve(b) : reject(new Error("Camera frame could not be encoded.")), "image/jpeg", .85));
     const jpeg = await blob.arrayBuffer();
     if (token !== generation || stopping || !active) return;
@@ -252,7 +253,7 @@ start.onclick = async () => {
       if (token !== generation) return;
       const reply = JSON.parse(message.data);
       if (reply.type === "ready") {
-        clearTimeout(watchdog); active = true; origin = performance.now(); lastReply = 0; lastFrameTime = -1;
+        clearTimeout(watchdog); active = true; origin = performance.now(); lastReply = 0; lastFrameTime = -1; lastCapture = -1;
         if (context && context.state !== "running") {
           closeMic();
           fail("Sound assist paused. Continuing with visual tracking only.");

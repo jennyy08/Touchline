@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { framePacket, FrameFlight } from "./live-protocol";
+import { framePacket, FrameFlight, frameTime } from "./live-protocol";
 
 describe("live frame transport", () => {
   it("encodes seconds in little endian before exact JPEG bytes", () => {
@@ -35,5 +35,20 @@ describe("live frame transport", () => {
     flight.reset();
     expect(flight.busy).toBe(false);
     expect(flight.take(161)).toBeUndefined();
+  });
+});
+
+describe("camera timing", () => {
+  it("preserves the camera interval when callbacks arrive one display refresh apart", () => {
+    const first = frameTime(120, 100, 110);
+    const second = frameTime(137, 133, 135);
+    expect(second - first).toBe(33);
+  });
+
+  it("uses presentation or local time when the capture clock is unavailable", () => {
+    expect(frameTime(170, undefined, 160)).toBe(160);
+    expect(frameTime(170, NaN, 160)).toBe(160);
+    expect(frameTime(170, 999, -1)).toBe(170);
+    expect(frameTime(170)).toBe(170);
   });
 });
