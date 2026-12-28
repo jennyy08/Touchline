@@ -14,6 +14,7 @@ class LiveTapCounter:
     floor = None
     # The ankle sits above and usually farther out than the shoe tip.
     # Coordinates are relative to the ball center in ball diameters.
+    switch_window = .5  # seconds after the opposite foot confirms
     radius = .9
     upper = -1.28
     lower = -.53
@@ -23,6 +24,7 @@ class LiveTapCounter:
         self.events = []
         self.feet = {}
         self.previous = None
+        self.last_tap = None
 
     def update(self, sample):
         t = sample['time']
@@ -38,6 +40,7 @@ class LiveTapCounter:
             if (sample.get('segment') != segment or (x-px)**2 + (y-py)**2 > size**2
                     or not c.ball_reacquisition_size_ratio <= d/size <= 1/c.ball_reacquisition_size_ratio):
                 self.feet.clear()
+                self.last_tap = None
         self.previous = x, y, d, sample.get('segment')
         events = []
         for side in ('left', 'right'):
@@ -54,10 +57,19 @@ class LiveTapCounter:
             inside = dx <= self.radius and self.upper <= dy <= self.lower
             outside = (dx > self.radius + c.release_margin or dy < self.upper - c.release_margin
                        or dy > self.lower + c.release_margin)
-            if not inside:
+            # During a switch the departing ankle may only briefly drop
+            # below the target while the other shoe obscures it. Require a
+            # recent confirmed opposite tap before accepting a shallow exit.
+            switching = (self.last_tap is not None and self.last_tap[0] != side
+                         and t - self.last_tap[1] <= self.switch_window)
+            if outside or (switching and dy > self.lower and not foot.armed):
                 foot.entry = None
-                if outside:
-                    foot.armed = True
+                foot.armed = True
+                continue
+            # An approach must start inside. A second measurement in the narrow
+            # release margin can corroborate it when landmarks overlap.
+            if not inside and (foot.entry is None or t - foot.entry > c.max_gap_seconds):
+                foot.entry = None
                 continue
             if not foot.armed:
                 continue
@@ -72,6 +84,7 @@ class LiveTapCounter:
                 continue
             event = dict(time=foot.entry, confirmed_time=t, status='counted',
                          body_part=side+'_foot', reason=side+'_ankle_approach')
+            self.last_tap = side, t
             self.events.append(event)
             events.append(event)
         return events

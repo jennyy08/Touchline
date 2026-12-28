@@ -40,3 +40,31 @@ def test_new_segment_or_long_gap_requires_fresh_departure():
         counter.update(frame(0))
         counter.update(sample)
         assert not counter.update(dict(sample, time=sample['time']+.05))
+
+
+def test_overlapping_switch_with_shallow_departure():
+    counter = LiveTapCounter()
+    for sample in [frame(0), frame(.05, -.8), frame(.1, -.8),
+                   frame(.3, -.8, -.8), frame(.35, -.8, -.8),
+                   frame(.4, -.48, -.8), frame(.55, -.8, 0), frame(.6, -.8, 0)]:
+        counter.update(sample)
+    assert [event['body_part'] for event in counter.events] == ['left_foot', 'right_foot', 'left_foot']
+
+
+def test_boundary_jitter_alone_cannot_arm_or_start_a_tap():
+    counter = LiveTapCounter()
+    for i, y in enumerate([0, -.48, -.48, -.8, -.8, -.48, -.8, -.8, -.48, -.8, -.8]):
+        counter.update(frame(i*.08, y))
+    assert len(counter.events) == 1
+    assert counter.events[0]['time'] == .24
+
+
+def test_edge_support_requires_an_inside_entry_and_real_ball():
+    counter = LiveTapCounter()
+    for sample in [frame(0), frame(.1, -.48), frame(.15, -.48), frame(.2, -.8)]:
+        assert not counter.update(sample)
+    assert len(counter.update(frame(.25, -.48))) == 1
+    for gap in [frame(.23, None), frame(.23, -.8, status='predicted'), frame(.23, -.8, segment=1)]:
+        counter = LiveTapCounter()
+        for sample in [frame(0), frame(.2, -.8), gap, frame(.25, -.48)]:
+            assert not counter.update(sample)

@@ -46,7 +46,9 @@ upload page. If you start the server on another port, use that port in the URL.
 For **live toe taps**, choose **Toe taps** before starting or open
 `/live.html?drill=toe_taps` directly.
 Face the camera with both feet on the ground. Each ankle must move from outside
-the ball-top region into it on two consecutive observations. A hold counts once.
+the ball-top region into it. A second observation can confirm the approach near
+the edge. During quick switches, a small drop below the region can rearm the
+previous foot once the other foot has registered a tap. A hold counts once.
 The camera estimates shoe position from ankles to keep up with the drill. Quick
 switches, occlusion and low frame rates can cause misses. Use the toe-taps upload
 page for detailed shoe tracking. Sound assist is available only for juggling.
