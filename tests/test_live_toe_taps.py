@@ -68,3 +68,36 @@ def test_edge_support_requires_an_inside_entry_and_real_ball():
         counter = LiveTapCounter()
         for sample in [frame(0), frame(.2, -.8), gap, frame(.25, -.48)]:
             assert not counter.update(sample)
+
+
+def test_camera_stall_preserves_only_a_continuous_observed_approach(monkeypatch):
+    from types import SimpleNamespace
+    from juggling import live
+
+    detections = [{'box': [80, 80, 120, 120], 'score': .9}]
+    ball = SimpleNamespace(detect=lambda image: detections)
+    landmarks = {}
+    pose = SimpleNamespace(detect_body=lambda image: (landmarks, None))
+    monkeypatch.setattr(live, 'BallDetector', lambda *args: ball)
+    monkeypatch.setattr(live, 'PoseDetector', lambda *args: pose)
+
+    def run(gap, missing=False):
+        analyzer = live.LiveAnalyzer(None, drill='toe_taps')
+        image = SimpleNamespace(shape=(200, 200, 3))
+
+        def send(t, y):
+            landmarks.update(frame(t, y)['pose'])
+            return analyzer.process(image, t)
+
+        send(0, 0)
+        send(.05, -.8)
+        if missing:
+            detections.clear()
+            assert not send(.1, -.8)['new_events']
+            detections.append({'box': [80, 80, 120, 120], 'score': .9})
+        return send(.05 + gap, -.8)['count']
+
+    assert run(.17) == 1
+    assert run(.25) == 0
+    assert run(.17, missing=True) == 0
+    assert live.LiveAnalyzer(None).config.prediction_seconds == live.Config().prediction_seconds

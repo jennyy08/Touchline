@@ -20,11 +20,15 @@ class LiveAnalyzer:
             feet = 'off'
         self.config = replace(Config(), live_vision=True, image_size=320, pose_size=320, audio_enabled=False,
                               foot_model='' if feet == 'off' else Config().foot_model)
+        self.counter = LiveTapCounter() if self.taps else StreamingCounter(self.config)
+        if self.taps:
+            # Keep association alive across a slow camera frame for exactly
+            # as long as an ankle approach can survive. Predictions never count.
+            self.config = replace(self.config, prediction_seconds=self.counter.rules.max_gap_seconds)
         self.ball = BallDetector(models, self.config)
         self.pose = PoseDetector(models, self.config)
         self.tracker = BallTracker(self.config)
         self.appearance = AppearanceBridge(self.config)
-        self.counter = LiveTapCounter() if self.taps else StreamingCounter(self.config)
         self.schedule = FootSchedule(LiveSettings(image_size=320, feet=feet))
         self.index = 0
         self.shape = None

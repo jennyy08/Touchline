@@ -8,6 +8,42 @@ contact/review events, a remembered overlay toggle and processed-FPS/round-trip
 readouts. Tracking view uses the exact analyzed frame; plain preview uses the
 camera directly. This initial benchmark used the camera alone.
 
+## Live toe taps and slow frames
+
+The toe-tap tracker keeps ball association for the same 200 ms allowed between
+ankle observations. A new ball track resets both feet. Predicted ball positions
+cannot start or confirm a contact.
+
+With the server below running, replay a short local drill at recording speed:
+
+```sh
+.venv/bin/python scripts/replay_live.py --toe-taps /path/to/practice.mov
+```
+
+The client skips stale frames while waiting for each reply. Use `--all-frames`
+for a slower diagnostic pass. Each run checks that incremental events, the final
+score and a second pass over the same observations agree. The ignored
+`.runtime/live-replay/` directory holds the observations and timestamps.
+
+### Local check
+
+Replaying the same observed ball boxes and poses through both tracking windows
+gave these one-to-one matches within 150 ms of approximate reviewed contacts.
+The two practice clips were used during development. The replay cannot recover
+detector proposals filtered out in the original run.
+
+| Clip | Reviewed | 150 ms window | 200 ms window | Extra estimates before / after |
+| --- | ---: | ---: | ---: | ---: |
+| taps1 | 33 | 25 | 27 | 2 / 2 |
+| taps2 | 31 | 19 | 20 | 3 / 3 |
+
+A separate 11-second recording through the local WebSocket processed 207 of 333
+frames (18.7 FPS). Of 30 approximate visible contacts, 17 matched and one
+estimate was unmatched. The 8.15–8.80 s interval was excluded due to occlusion.
+Mean confirmation delay was 122 ms from estimated approach to server reply.
+This excludes camera encoding and browser rendering. Frame selection depends
+on machine load, so real-time runs can give different counts.
+
 ## Start and try it
 
 After installing `requirements-lock.txt` and building the frontend:
