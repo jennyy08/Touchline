@@ -6,13 +6,29 @@ export function framePacket(seconds: number, jpeg: ArrayBuffer): ArrayBuffer {
   return packet;
 }
 
-// The camera loop cannot enqueue a second frame while the server is processing.
+// One request on the wire and one replaceable, already encoded camera frame.
 export class FrameFlight {
   busy = false;
-  begin(): boolean {
-    if (this.busy) return false;
-    this.busy = true;
-    return true;
+  private latest?: { capturedAt: number; packet: ArrayBuffer };
+
+  offer(capturedAt: number, packet: ArrayBuffer) {
+    this.latest = { capturedAt, packet };
   }
+
+  take(now: number) {
+    if (this.busy) return;
+    const next = this.latest;
+    this.latest = undefined;
+    // After a tab suspension, wait for a fresh camera observation.
+    if (!next || now - next.capturedAt > 100) return;
+    this.busy = true;
+    return next;
+  }
+
   complete() { this.busy = false; }
+
+  reset() {
+    this.complete();
+    this.latest = undefined;
+  }
 }

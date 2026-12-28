@@ -95,6 +95,27 @@ on average across the recording. The same 23 matches and three extra estimates
 remained. This is a small landmark-recovery check. The recordings informed
 the retry settings, and count accuracy on new footage remains unverified.
 
+### Browser frame scheduling
+
+The browser encodes the next JPEG while the server analyzes the current frame.
+It holds at most one encoded replacement locally, dropping it after 100 ms
+or when a newer frame is ready. The server still receives one request at a
+time. Each packet keeps its capture timestamp. The overlay uses the frame
+that went with that request. Stop discards the waiting image.
+
+A local Chromium smoke test used a synthetic 30 FPS camera and a simulated
+WebSocket reply delay. Both builds ran with tracking enabled on the toe-tap
+page for about 2.7 seconds per delay. Times come from the binary packets.
+
+| Reply delay | Previous FPS | Updated FPS | 95th percentile frame gap before / after |
+| --- | ---: | ---: | ---: |
+| 30 ms | 21.2 | 30.0 | 53 / 34 ms |
+| 45 ms | 17.6 | 20.7 | 69 / 67 ms |
+
+Each run had at most one unanswered frame and strictly increasing capture
+times. These short runs measure browser scheduling. Camera hardware, inference
+throughput and tap accuracy require separate measurements.
+
 ## Start and try it
 
 After installing `requirements-lock.txt` and building the frontend:

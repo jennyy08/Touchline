@@ -11,11 +11,29 @@ describe("live frame transport", () => {
   it("rejects invalid timestamps", () => {
     for (const n of [NaN,Infinity,-1]) expect(() => framePacket(n,new ArrayBuffer(0))).toThrow();
   });
-  it("does not queue frames until the previous reply completes", () => {
-    const flight=new FrameFlight();
-    expect(flight.begin()).toBe(true);
-    expect(flight.begin()).toBe(false);
+  it("overlaps encoding with inference and keeps only the newest waiting frame", () => {
+    const flight = new FrameFlight();
+    const first = new ArrayBuffer(1), latest = new ArrayBuffer(3);
+    flight.offer(0, first);
+    expect(flight.take(2)?.packet).toBe(first);
+    flight.offer(33, new ArrayBuffer(2));
+    flight.offer(66, latest);
+    expect(flight.take(67)).toBeUndefined();
     flight.complete();
-    expect(flight.begin()).toBe(true);
+    expect(flight.take(70)).toEqual({ capturedAt: 66, packet: latest });
+    flight.complete();
+    expect(flight.take(71)).toBeUndefined();
+  });
+
+  it("discards stale frames and pending work from stopped sessions", () => {
+    const flight = new FrameFlight();
+    flight.offer(10, new ArrayBuffer(1));
+    expect(flight.take(120)).toBeUndefined();
+    flight.offer(130, new ArrayBuffer(1));
+    flight.take(131);
+    flight.offer(160, new ArrayBuffer(1));
+    flight.reset();
+    expect(flight.busy).toBe(false);
+    expect(flight.take(161)).toBeUndefined();
   });
 });

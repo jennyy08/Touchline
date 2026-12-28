@@ -72,7 +72,11 @@ function score(visual: number) {
   evidence.textContent = assist ? `${visual} visual · ${extra} sound-assisted` : "Visual evidence only";
 }
 
-const capture = document.createElement("canvas");
+// Rotate buffers so the overlay always uses the exact image sent for analysis.
+let capture = document.createElement("canvas");
+let waiting = document.createElement("canvas");
+let staging = document.createElement("canvas");
+let cameraCallback = 0, encoding = false, encodeTimeout = 0;
 const flight = new FrameFlight();
 let stream: MediaStream | null = null;
 let socket: WebSocket | null = null;
@@ -98,10 +102,10 @@ function cleanup() {
   ++generation; // Invalidate permission promises and replies from the old session.
   active = false;
   closeMic(); assist = null; mic.checked = false; mic.disabled = taps; drill.disabled = false;
-  clearTimeout(timer); clearTimeout(watchdog);
+  cancelCapture(); clearTimeout(watchdog);
   stream?.getTracks().forEach(t => t.stop());
   stream = null; video.srcObject = null;
-  flight.complete();
+  flight.reset();
   start.disabled = false; stop.disabled = true;
   el("live-state").textContent = stopping ? "Session ended" : "Ready to restart";
   el("camera-placeholder").hidden = false;
@@ -113,25 +117,62 @@ function sendStop() {
     watchdog = window.setTimeout(() => { socket?.close(); cleanup(); fail("Stopping timed out. Start a new session."); }, 10000);
   }
 }
-async function captureFrame(token: number) {
-  if (!active || stopping || token !== generation || !socket || socket.readyState !== WebSocket.OPEN) return;
-  if (video.readyState < 2 || video.currentTime === lastFrameTime) {
-    timer = window.setTimeout(() => void captureFrame(token), 15); return;
+function cancelCapture() {
+  clearTimeout(timer);
+  clearTimeout(encodeTimeout);
+  if (cameraCallback) video.cancelVideoFrameCallback(cameraCallback);
+  cameraCallback = 0;
+  encoding = false;
+}
+
+function sendLatest() {
+  if (!active || stopping || socket?.readyState !== WebSocket.OPEN) return;
+  const next = flight.take(performance.now());
+  if (!next) return;
+  [capture, waiting] = [waiting, capture];
+  sentAt = performance.now();
+  socket.send(next.packet);
+  watchdog = window.setTimeout(() => { fail("Analysis timed out. Check the server and restart."); socket?.close(); cleanup(); }, 15000);
+}
+
+function watchCamera(token: number) {
+  if (token !== generation || !active || stopping) return;
+  if (typeof video.requestVideoFrameCallback === "function") {
+    cameraCallback = video.requestVideoFrameCallback(() => {
+      watchCamera(token);
+      void captureFrame(token);
+    });
+  } else {
+    timer = window.setTimeout(() => {
+      watchCamera(token);
+      void captureFrame(token);
+    }, 1000/30);
   }
-  if (!flight.begin()) return;
+}
+
+async function captureFrame(token: number) {
+  if (token !== generation || stopping || !active || encoding || video.readyState < 2
+      || video.currentTime === lastFrameTime) return;
+  encoding = true;
+  const capturedAt = performance.now();
+  encodeTimeout = window.setTimeout(() => { fail("Camera encoding timed out. Restart the session."); socket?.close(); cleanup(); }, 15000);
   try {
     const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-    capture.width = Math.round(video.videoWidth * scale);
-    capture.height = Math.round(video.videoHeight * scale);
-    capture.getContext("2d")!.drawImage(video, 0, 0, capture.width, capture.height);
+    staging.width = Math.round(video.videoWidth * scale);
+    staging.height = Math.round(video.videoHeight * scale);
+    staging.getContext("2d")!.drawImage(video, 0, 0, staging.width, staging.height);
     lastFrameTime = video.currentTime;
-    sentAt = performance.now();
-    const blob = await new Promise<Blob>((resolve, reject) => capture.toBlob(b => b ? resolve(b) : reject(new Error("Camera frame could not be encoded.")), "image/jpeg", .85));
-    const packet = framePacket((sentAt - origin) / 1000, await blob.arrayBuffer());
-    if (token !== generation || socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(packet);
-    watchdog = window.setTimeout(() => { fail("Analysis timed out. Check the server and restart."); socket?.close(); cleanup(); }, 15000);
-  } catch (error) { if (token === generation) { fail(String(error)); socket?.close(); cleanup(); } }
+    const blob = await new Promise<Blob>((resolve, reject) => staging.toBlob(b => b ? resolve(b) : reject(new Error("Camera frame could not be encoded.")), "image/jpeg", .85));
+    const jpeg = await blob.arrayBuffer();
+    if (token !== generation || stopping || !active) return;
+    [staging, waiting] = [waiting, staging];
+    flight.offer(capturedAt, framePacket((capturedAt - origin) / 1000, jpeg));
+    sendLatest();
+  } catch (error) {
+    if (token === generation && !stopping) { fail(String(error)); socket?.close(); cleanup(); }
+  } finally {
+    if (token === generation) { clearTimeout(encodeTimeout); encoding = false; }
+  }
 }
 type Contact = {time: number; status: string; reason: string};
 function events(rows: Contact[]) {
@@ -222,7 +263,7 @@ start.onclick = async () => {
           score(0);
         }
         view();
-        if (stopping) sendStop(); else void captureFrame(token);
+        if (stopping) sendStop(); else watchCamera(token);
       } else if (reply.type === "frame") {
         clearTimeout(watchdog); flight.complete();
         const now = performance.now();
@@ -247,7 +288,7 @@ start.onclick = async () => {
             : `Last estimate: ${delay} ms after contact`;
         }
         if (stopping) sendStop();
-        else timer = window.setTimeout(() => void captureFrame(token), Math.max(0, 1000/30-(now-sentAt)));
+        else sendLatest();
       } else if (reply.type === "stopped") {
         score(reply.count); events(reply.new_events);
         el("live-state").textContent = "Session ended"; cleanup();
@@ -265,7 +306,7 @@ start.onclick = async () => {
 };
 stop.onclick = () => {
   closeMic();
-  stopping = true; stop.disabled = true; clearTimeout(timer);
+  stopping = true; stop.disabled = true; cancelCapture();
   el("live-state").textContent = "Finishing the last contact…";
   stream?.getTracks().forEach(t=>t.stop());
   if (!socket || socket.readyState !== WebSocket.OPEN) { ++generation; socket?.close(); cleanup(); }
