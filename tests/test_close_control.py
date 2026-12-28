@@ -34,6 +34,32 @@ def test_tracking_gap_and_reacquisition_do_not_invent_a_change():
     assert analyze_close_control(samples, 100, SETUP)["side_changes"] == []
 
 
+def test_pace_uses_equal_marker_distance_and_observed_frames_only():
+    samples = [observed(i * .1, x, i) for i, x in
+               enumerate((20, 25, 30, 40, 50, 60, 70, 75, 80))]
+    pace = analyze_close_control(samples, 100, SETUP)["pace"]
+    assert len(pace["crossings"]) == 1
+    assert pace["crossings"][0]["direction"] == "right"
+    assert abs(pace["crossings"][0]["duration_seconds"] - .44) < .001
+
+
+def test_pace_does_not_bridge_a_tracking_gap():
+    samples = [observed(0, 20, 0), observed(.1, 40, 1),
+               {"time": .2, "frame": 2, "status": "predicted"},
+               observed(.5, 80, 3, 1), observed(.6, 90, 4, 1)]
+    pace = analyze_close_control(samples, 100, SETUP)["pace"]
+    assert pace["crossings"] == []
+    assert pace["median_seconds"] is None
+
+
+def test_pace_flags_a_short_predicted_interval():
+    samples = [observed(i * .05, 20 + 60 * i / 16, i) for i in range(17)]
+    samples[8].update(status="predicted")
+    crossing = analyze_close_control(samples, 100, SETUP)["pace"]["crossings"][0]
+    assert crossing["unobserved_frames"] == 1
+    assert crossing["evidence"] == "observed_endpoints_with_brief_gaps"
+
+
 def test_short_opposite_visit_does_not_count_and_irregular_times_do():
     samples = [
         observed(0, 25, 0), observed(.04, 25, 1), observed(.16, 25, 2),

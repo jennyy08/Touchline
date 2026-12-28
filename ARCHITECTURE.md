@@ -230,3 +230,7 @@ contains the separate visible-side-change rule; it does not infer depth or count
 foot contacts. `frontend/src/close-control.ts` owns setup and replay, while
 `close-control.css` owns the page style. The two marker positions are normalized
 in the upright video frame, so the UI and analyzer use the same coordinates.
+`measure_pace` times the inner marker interval from observed ball positions and
+flags brief missing frames. The browser review module stores player-labeled
+foot contacts and control-break/recovery moments by video hash. Those labels
+never change the automatic side-change or pace result.

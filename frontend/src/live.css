@@ -22,3 +22,7 @@
 .live-notes li.live-review { color:#efc175; }
 @media(max-width:650px) { .live-heading>.local { display:none; } .live-notes { grid-template-columns:1fr; gap:12px; } .live-score { padding:8px 12px; right:8px; top:8px; } .live-score strong { font-size:42px; } .live-score span { font-size:8px; } #view-label { display:none; } }
 .live-controls .primary { width:auto; }
+
+.live-choice { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+.live-choice select { font:inherit; color:inherit; background:#182820; padding:8px 16px; border:1px solid #486052; border-radius:8px; }
+.live-controls [hidden] { display:none; }

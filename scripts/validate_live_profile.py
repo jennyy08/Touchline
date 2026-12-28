@@ -101,7 +101,7 @@ def main():
     p.add_argument('--output',type=Path,required=True)
     args=p.parse_args()
     settings=LiveSettings(device=args.device,image_size=args.size,fps=args.fps,feet=args.feet)
-    config=replace(Config(),device=args.device,image_size=args.size,pose_size=args.pose_size,
+    config=replace(Config(), live_vision=True, device=args.device,image_size=args.size,pose_size=args.pose_size,
                    foot_model='' if args.feet=='off' else Config().foot_model)
     start=time.perf_counter()
     ball=BallDetector(ROOT/'models',config)

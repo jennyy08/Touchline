@@ -16,7 +16,8 @@ JPEG = cv2.imencode('.jpg', np.zeros((32,32,3),dtype=np.uint8))[1].tobytes()
 
 class FakeAnalyzer:
     """Transport tests use deterministic observations, not pretrained inference."""
-    def __init__(self, models, feet):
+    def __init__(self, models, feet, drill):
+        self.drill = drill
         self.counter = StreamingCounter(Config())
         self.config = SimpleNamespace(velocity_window_seconds=0)
         self.samples = trajectory()
@@ -115,3 +116,16 @@ def test_nonlocal_host_rejected(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect('ws://example.com/api/live'):
             pass
+
+
+def test_live_drill_selection(client):
+    with client.websocket_connect('ws://127.0.0.1/api/live') as ws:
+        ws.receive_json()
+        ws.send_json({'type':'start', 'drill':'toe_taps'})
+        assert ws.receive_json()['drill'] == 'toe_taps'
+        ws.send_json({'type':'stop'})
+        assert ws.receive_json()['type'] == 'stopped'
+    with client.websocket_connect('ws://127.0.0.1/api/live') as ws:
+        ws.receive_json()
+        ws.send_json({'type':'start', 'drill':'unknown'})
+        assert ws.receive_json()['type'] == 'error'

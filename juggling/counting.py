@@ -1,4 +1,5 @@
 """Explainable contact candidates from observed motion, never a black-box count."""
+from math import hypot
 import numpy as np
 
 
@@ -17,12 +18,36 @@ def stable_heights(samples, names, offset_diameters):
         for key in names:
             if key in a["pose"] and key in b["pose"] and b["diameter"]:
                 diameter = b["diameter"]
-                if np.linalg.norm(np.array(b["pose"][key]) - a["pose"][key]) < diameter * dt * 0.8:
+                previous, current = a["pose"][key], b["pose"][key]
+                if hypot(current[0] - previous[0], current[1] - previous[1]) < diameter * dt * 0.8:
                     stable.append(b["pose"][key][1] + diameter * offset_diameters)
     return stable
 
 
-def estimate_floor(samples):
+def early_ankle_floor(samples):
+    """Provisional floor when noisy webcam poses rarely pass the stillness test.
+
+    Require both ankles across a short observed sequence. The lower ankle is
+    usually the supporting leg. Use a conservative percentile and reject
+    inconsistent heights, so a single bad pose cannot push the floor down.
+    """
+    ankle_rows = []
+    for s in samples:
+        left, right = s["pose"].get("left_ankle"), s["pose"].get("right_ankle")
+        if (s["status"] == "observed" and left is not None and right is not None
+                and s["diameter"]):
+            ankle_rows.append((s["time"], max(left[1], right[1]), s["diameter"]))
+    if len(ankle_rows) < 10 or ankle_rows[-1][0] - ankle_rows[0][0] < 0.35:
+        return None
+    _, heights, diameters = zip(*ankle_rows)
+    diameter = float(np.median(diameters))
+    mid, low, edge = np.percentile(heights, [50, 80, 95])
+    if edge - mid > 0.5 * diameter:
+        return None
+    return float(low + 0.18 * diameter)
+
+
+def estimate_floor(samples, *, allow_early=False):
     """Floor height in the image from planted feet; perspective makes this approximate.
 
     Planted heels and toes sit on the floor, so they give the floor line directly. Ankles sit
@@ -32,7 +57,11 @@ def estimate_floor(samples):
     stable = stable_heights(samples, sole, 0.0)
     if len(stable) < 5:
         stable = stable_heights(samples, ("left_ankle", "right_ankle"), 0.18)
-    return float(np.percentile(stable, 90)) if len(stable) >= 5 else None
+    if len(stable) >= 5:
+        return float(np.percentile(stable, 90))
+    if allow_early and len(stable) >= 2:
+        return early_ankle_floor(samples)
+    return None
 
 
 def foot_distance(point, diameter, ankle, knee, config):
@@ -145,18 +174,31 @@ def find_stops(samples, config):
     return stops
 
 
-def contact_candidates(samples, config, floor):
+def contact_candidates(samples, config, floor, *, target_frame=None):
     position = {s["frame"]: i for i, s in enumerate(samples)}
     observed = [s for s in samples if s["status"] == "observed"]
     candidates = []
     for i, sample in enumerate(observed):
+        # In a live stream only one sample's outgoing window just closed.
+        if target_frame is not None and sample["frame"] != target_frame:
+            continue
         t, y, diameter = sample["time"], sample["center"][1], sample["diameter"]
         before = [s for s in observed[max(0, i - 8):i] if t - s["time"] <= config.velocity_window_seconds + 1e-6
                   and s["segment"] == sample["segment"]]
         after = [s for s in observed[i + 1:i + 9] if s["time"] - t <= config.velocity_window_seconds + 1e-6
                  and s["segment"] == sample["segment"]]
         top_exit = top_exit_after(samples, position, after, config)
-        if len(before) < 2 or (len(after) < 2 and not top_exit):
+        # At 15–20 fps, only one incoming frame may fit the 140 ms
+        # window. Require a substantial descent and reversal, direct leg
+        # support and two outgoing observations. Keep gap and floor vetoes.
+        sparse = len(before) == 1
+        if sparse and config.live_vision and len(after) >= 2:
+            if not (0.05 <= t - before[0]["time"] <= 0.075
+                    and y - before[0]["center"][1] >= 0.2 * diameter
+                    and y - after[1]["center"][1] >= 0.2 * diameter
+                    and classify(sample, floor, config)[0] == "counted"):
+                continue
+        elif len(before) < 2 or (len(after) < 2 and not top_exit):
             continue
         # A local bottom of the arc, not the upper flight apex.
         if any(s["center"][1] > y for s in before[-2:] + after[:2]):
@@ -183,6 +225,8 @@ def contact_candidates(samples, config, floor):
                  "evidence_sources": sorted({s.get("source", "detector") for s in evidence}),
                  "incoming_diameters_per_second": float(incoming),
                  "outgoing_diameters_per_second": float(outgoing)}
+        if sparse:
+            event["evidence"] = ["sparse_incoming"]
         if top_exit:
             event["evidence"] = ["top_exit"]
         candidates.append(event)

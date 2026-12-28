@@ -10,9 +10,9 @@ class PoseDetector:
         self.model = load_model(directory / config.pose_model)
         self.feet = FootDetector(directory / config.foot_model) if config.foot_model else None
 
-    def detect_body(self, image):
+    def detect_body(self, image, *, size=None):
         """Return body landmarks and person box, without running the foot model."""
-        result = self.model.predict(image, imgsz=self.config.pose_size,
+        result = self.model.predict(image, imgsz=self.config.pose_size if size is None else size,
                                     conf=0.25, device=self.config.device, verbose=False)[0]
         if result.keypoints is None or not len(result.boxes):
             return {}, None

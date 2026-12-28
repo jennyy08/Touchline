@@ -30,6 +30,10 @@ reanalyzed with the new rule; clips 2–4 ran through the complete new mode.
 | drill4 | 767 | 750 / 10 / 7 | 8 | — | 65.0 s |
 | drill.mov (orange markers) | 916 | 842 / 63 / 11 | 8 | 9 | 82.0 s |
 
+The table records the original baseline. A later [appearance-bridge trial](appearance-bridge.md)
+on `drill.mov` recovers the suspected 25-second crossing and reports its
+remaining event-level uncertainty separately.
+
 The later `drill.mov` clip has two orange markers, at approximately x=0.293
 and x=0.662 of the frame. The same marker-selection UI supports these and the
 earlier black remotes; marker color is not an input to the algorithm. I
@@ -43,6 +47,31 @@ confirm a left-to-right change there, so the later right-to-left change at
 confirmed **nine** side changes, so the current estimate misses one overall;
 the 23–25 second movement is the leading suspected miss, not a verified event
 timestamp. A full independent timestamp reference for this clip is still absent.
+The player also reported a loss of control at approximately **16.5–17.2 s**
+after hitting the left orange marker. Local frames show the ball overlapping
+that marker around 16.3–16.5 s, then moving away; they do not by themselves
+prove precisely when control was regained. The approximate interval was saved
+as a player review annotation, not an automatic detection.
+
+The first coaching-feedback slice times each ball traversal across the inner
+70% of the selected marker spacing. On `drill.mov` it finds seven traversals:
+1.42, 1.75, 0.78, 1.75, 2.26, 1.59, and 0.43 seconds. Five include one to four
+unobserved frames and are marked accordingly; a longer tracking gap cancels a
+traversal. These are **image-based crossing times**, not physical speed or a
+technique grade. The clip mixes forward/back and lateral movement, so a slower
+crossing need not mean worse control. The missing ninth side change also makes
+this an incomplete pace sample.
+
+The review panel now lets a player label visible left/right/unclear contacts and pair
+loss-of-control moments with recoveries. A local browser test added a right-foot
+marker, retimed it, confirmed it persisted after reload, and removed it; no
+test marker remains in the saved review. These labels are manual and are not
+included in the automatic side-change or pace calculations. Import validates
+the video hash and timestamps; export provides a portable JSON copy.
+The player's approximate foot-use windows for this clip are recorded in
+[`foot-use-drill.md`](foot-use-drill.md); they are not exact contact labels.
+The first automatic foot-use cue pass and its limits are in
+[`foot-use-baseline.md`](foot-use-baseline.md).
 
 I inspected the 11 proposed event frames in clip 1 and three spaced event
 frames each in clips 2–4. The detector boxes in those sampled frames were on

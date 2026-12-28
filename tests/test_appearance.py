@@ -16,8 +16,8 @@ def scene(x=60, y=60, blur=False, visible=True):
     return image
 
 
-def seeded():
-    bridge = AppearanceBridge(Config())
+def seeded(conservative=False):
+    bridge = AppearanceBridge(Config(), conservative=conservative)
     bridge.propose(0, scene(), [])
     bridge.accept(0, {'status': 'observed', 'source': 'detector', 'box': [60,60,100,100]})
     return bridge
@@ -105,6 +105,32 @@ def test_diagonal_exit_does_not_reseed_background_template():
     bridge.propose(.033, scene(0,90), [])
     bridge.accept(.033, {'status':'observed','source':'detector','box':[0,90,40,130]})
     assert bridge.propose(.066, scene(5,100), []) == []
+
+
+def test_appearance_match_cannot_jump_to_distant_impostor():
+    bridge = seeded(conservative=True)
+    assert bridge.propose(.033, scene(110, 60), []) == []
+
+
+def test_appearance_matches_keep_detector_anchored_template_size():
+    bridge = seeded(conservative=True)
+    first = bridge.propose(.033, scene(68, 60), [])[0]
+    bridge.accept(.033, {'status': 'observed', 'source': 'appearance', 'box': first['box']})
+    assert bridge.template.shape == (40, 40)
+    second = bridge.propose(.066, scene(76, 60), [])[0]
+    bridge.accept(.066, {'status': 'observed', 'source': 'appearance', 'box': second['box']})
+    assert bridge.template.shape == (40, 40)
+
+
+def test_conservative_bridge_does_not_resume_after_missing_match():
+    bridge = seeded(conservative=True)
+    assert bridge.propose(.033, scene(visible=False), []) == []
+    assert bridge.propose(.067, scene(80, 60), []) == []
+
+
+def test_existing_juggling_bridge_can_still_match_after_one_missing_frame():
+    bridge = seeded()
+    assert bridge.propose(.067, scene(68, 60), [])
 
 
 def test_low_texture_hit_clears_old_template_instead_of_misaligning_it():

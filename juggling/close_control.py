@@ -5,6 +5,7 @@ gaps. A transition requires observed ball positions on both sides of the user-
 selected marker midpoint, with a short stable stay on the destination side.
 """
 from dataclasses import asdict, dataclass
+from statistics import median
 from .dribbling import DrillSetup
 
 
@@ -15,6 +16,63 @@ class CloseControlConfig:
     side_band_ball_diameters: float = 0.65
     minimum_side_dwell_seconds: float = 0.15
     minimum_side_observations: int = 3
+    pace_inset_fraction: float = 0.15
+    minimum_pace_seconds: float = 0.25
+
+
+def measure_pace(samples, width, markers, config):
+    """Time the same inner-marker distance using observed ball positions only.
+
+    These are image-plane traversal times, not physical speed or a technique grade.
+    Short predicted intervals are flagged; a track break cancels a traversal.
+    """
+    left, right = (value * width for value in markers)
+    inset = (right - left) * config.pace_inset_fraction
+    left += inset
+    right -= inset
+    crossings = []
+    previous = None
+    pending = None
+    for sample in samples:
+        if sample["status"] != "observed" or sample.get("center") is None:
+            continue
+        if previous is None or sample["segment"] != previous["segment"] or (
+            sample["time"] - previous["time"] > config.max_observation_gap_seconds
+        ):
+            pending = None
+            previous = sample
+            continue
+        ax, bx = previous["center"][0], sample["center"][0]
+        if ax == bx:
+            previous = sample
+            continue
+        direction = "right" if bx > ax else "left"
+        departure, arrival = (left, right) if bx > ax else (right, left)
+
+        def crossing_time(boundary):
+            crossed = ax < boundary <= bx if bx > ax else bx <= boundary < ax
+            if not crossed:
+                return None
+            return previous["time"] + (sample["time"] - previous["time"]) * (boundary - ax) / (bx - ax)
+
+        departure_time = crossing_time(departure)
+        if departure_time is not None:
+            pending = (direction, departure_time)
+        arrival_time = crossing_time(arrival)
+        if arrival_time is not None and pending and pending[0] == direction:
+            duration = arrival_time - pending[1]
+            if duration >= config.minimum_pace_seconds:
+                missing = sum(p["status"] != "observed" for p in samples
+                              if pending[1] <= p["time"] <= arrival_time)
+                crossings.append({"id": f"pace-{len(crossings) + 1}", "direction": direction,
+                                  "start": pending[1], "end": arrival_time,
+                                  "duration_seconds": duration, "unobserved_frames": missing,
+                                  "evidence": "observed_endpoints_with_brief_gaps" if missing else "continuous_observations"})
+            pending = None
+        previous = sample
+    return {"crossings": crossings,
+            "median_seconds": median(c["duration_seconds"] for c in crossings) if crossings else None,
+            "basis": "Time for the observed ball to cross the inner 70% of marker spacing. Brief predicted intervals are flagged; longer gaps cancel a traverse. This is not metres per second."}
 
 
 def analyze_close_control(samples, width: int, setup: DrillSetup, config=None):
@@ -89,6 +147,7 @@ def analyze_close_control(samples, width: int, setup: DrillSetup, config=None):
         "setup": setup.model_dump(),
         "config": asdict(c),
         "side_changes": events,
+        "pace": measure_pace(samples, width, setup.markers, c),
         "observed_frames": observed,
         "notes": [
             "Side changes mean the observed ball crossed the selected markers' midpoint and stayed on the other side briefly. They do not prove either marker was reached, nor count foot touches or forward/back repetitions.",

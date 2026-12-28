@@ -47,7 +47,15 @@ class Config:
     appearance_enabled: bool = True
     appearance_horizon_seconds: float = 0.25
     appearance_similarity: float = 0.60
+    # Close-control has many visually similar room objects. Require continuous,
+    # spatially plausible texture matches; juggling keeps its established rule.
+    close_control_appearance_gap_seconds: float = 0.05
+    close_control_appearance_max_step_diameters: float = 0.65
     device: str = "cpu"  # CPU is predictable on macOS; MPS can be selected in CLI.
+
+    # The webcam drops stale frames and uses a low-resolution ankle-only pose.
+    # Uploaded video keeps the established evidence requirements.
+    live_vision: bool = False
 
     def to_dict(self):
         return asdict(self)

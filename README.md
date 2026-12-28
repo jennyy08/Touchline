@@ -1,6 +1,6 @@
 # Touchline — local soccer practice lab
 
-A study-friendly soccer practice prototype with a four-drill library, guided sessions, and experimental video analysis. Upload a clip to inspect estimated juggling touches, toe taps, side-to-side turns, or close-control movement against the video; live webcam counting is available for juggling. Guided-session history stays in your browser and is separate from video analysis. All analysis runs on your computer. No accounts, paid APIs, database, or language-model video service.
+A study-friendly soccer practice prototype with a four-drill library, guided sessions, and experimental video analysis. Upload a clip to inspect estimated juggling touches, toe taps, side-to-side turns, or close-control movement against the video; live webcam counting is available for juggling and toe taps. Guided-session history stays in your browser and is separate from video analysis. All analysis runs on your computer. No accounts, paid APIs, database, or language-model video service.
 
 **This is an inspection tool, not a validated coaching product.** See [the validation report](validation/RESULTS.md) for measured results and failures on the supplied clip.
 
@@ -43,23 +43,43 @@ Ultralytics code and these weights use AGPL-3.0; see [official model documentati
 Open **http://127.0.0.1:8000/live.html**, or choose **Live practice** from the
 upload page. If you start the server on another port, use that port in the URL.
 
+For **live toe taps**, choose **Toe taps** before starting or open
+`/live.html?drill=toe_taps` directly.
+Face the camera with both feet on the ground. Each ankle must move from outside
+the ball-top region into it. A second observation can confirm the approach near
+the edge. During quick switches, a small drop below the region can rearm the
+previous foot once the other foot has registered a tap. A hold counts once.
+The camera estimates shoe position from ankles to keep up with the drill. Quick
+switches, occlusion and low frame rates can cause misses. Use the toe-taps upload
+page for detailed shoe tracking. Sound assist is available only for juggling.
+
 1. Click **Start camera** and allow camera access for this localhost page.
-2. Keep the ball and both feet in view. The counter needs observed motion and a
+2. Keep the ball and both feet in view. The juggling counter needs observed motion and a
    floor estimate; hidden contacts may be missed.
 3. Toggle **Show tracking** to switch between the exact last analyzed frame and
    the direct camera preview. This preference is remembered in your browser.
 4. **Stop session** releases the camera and closes the last contact window. A
    last supported touch may appear when stopping.
 
-No microphone or session recording is used yet. Frames stay in memory on this
-computer and are not saved by the live endpoint. Use a current Chrome or Safari
-on localhost if your embedded browser does not support camera access. The
-physical-camera permission flow has not been exercised in this development run.
+**Sound assist** is optional and resets to off after each session. Check it
+before starting the camera to allow microphone access. A browser audio worklet
+measures short impacts locally. No audio leaves the browser or gets saved.
+Camera frames go to the local live endpoint in memory. Stop releases both tracks.
+If you decline microphone permission, restart with sound assist unchecked.
+
+The score shows the visual and sound-assisted contributions separately. After
+four visual contacts, the app checks impacts against recent rhythm and tracking
+gaps. Other players, claps or floor bounces can fool it. The delay under the
+score measures from the estimated contact on the session clock to the UI
+update. It includes time waiting for supporting frames. It excludes camera
+hardware latency and the screen's next paint. See the [seven-clip comparison
+and replay instructions](validation/live-revision/IMPACTS.md).
 
 The server is **localhost-only, with no authentication**. It accepts one live
 session or upload job at a time. Live uses CPU, 320 ball/body inputs and no
-detailed foot model; uploads retain 640 inputs and detailed feet. Both use the
-same causal visual counter. The offline audio pass remains separate.
+detailed foot model; uploads retain 640 inputs and detailed feet. Both juggling paths use the
+same causal visual counter. The webcam profile adds early floor and sparse-frame
+checks. The uploaded-video audio pass uses a separate whole-clip detector.
 
 Read [live validation and limitations](validation/live-revision/LIVE.md),
 [streaming-counter regression](validation/live-revision/STREAMING.md), and the
@@ -320,6 +340,45 @@ positions (or enter their horizontal positions as percentages of the frame).
 The analysis shows observed left/right ball changes between those markers,
 clickable replay intervals, tracking gaps, and the ball overlay. Export the JSON
 to inspect the underlying timestamped samples.
+
+The replay also lists time spent crossing the inner 70% of the marker spacing,
+with brief unobserved frames flagged. This is an image-based pace comparison,
+not metres per second or a judgment of control. **Your review** lets you mark
+visible left/right foot contacts, contacts with an unclear foot, control breaks,
+and recoveries at video times.
+New analyses also list **Foot-use cues**: intervals where a detected foot outline
+is near the observed ball. Click one to replay it with ball and foot landmarks.
+For close-control clips, short-lived grayscale appearance matching can bridge
+detector misses when the ball's image texture still matches. The playback status
+names these frames **Ball matched by appearance** and draws a teal box; it does
+not treat motion-only predictions as contact evidence. Close-control matching
+keeps the most recent detector template, requires consecutive frame evidence,
+and rejects large one-frame jumps so room objects do not become the ball.
+The cues are neither confirmed touches nor a touch count, and an ambiguous
+interval does not force a left/right label. Older saved jobs need reanalysis to
+show these cues.
+Sustained periods where both feet are similarly close appear as **foot unclear**
+intervals. A longer left/right interval also flags the specific observed moments
+when both feet appear near the ball; its side describes nearby landmarks, not
+the foot responsible for every possible touch inside it. Ball positions that
+are only predicted during a tracking gap never create foot-use evidence.
+Select a cue, replay it, and choose left touch, right touch, unclear touch, or
+no touch. Use **Next unchecked cue** to move through them. Long intervals can
+contain several touches, so pause near any touch the cue did not isolate and
+choose **Add missed touch at playhead**; its time can be adjusted afterward.
+The cue verdicts and manually added touches are saved with your review and
+included in its JSON export. A verdict means at least one touch was seen in
+that interval; the app does not turn cue verdicts into a session touch total.
+To compare an exported review with an analysis without confusing broad cues
+for touch events, run
+`PYTHONPATH=. .venv/bin/python scripts/compare_close_control_review.py RESULT REVIEW`.
+It reports which player markers fall inside cue intervals (±0.10 s by default),
+which are only near an interval edge, which fall in tracking gaps, and where a
+cue's suggested foot disagrees with the review. This is interval coverage, not
+touch accuracy.
+It saves locally in this browser by video hash and can be exported/imported as
+JSON. These are player annotations, separate from the automatic result; the app
+does not yet verify physical touches or diagnose loss of control automatically.
 
 This is a limited first pass for the forward/back and across-the-space drill.
 It does **not** count forward/back repetitions, foot touches, or judge control.
