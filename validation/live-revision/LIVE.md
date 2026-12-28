@@ -79,6 +79,22 @@ It matched 23 contacts and produced three extra estimates using the same
 exclusion interval and tolerance. This run sampled different frames, so use
 the fixed-frame comparison above to isolate the retry's effect.
 
+### One visible ankle
+
+If the initial pose shows one ankle and the ball is observed, live toe taps
+retries that frame once at 448 pixels. The retry must find both ankles, keep
+the visible side within a quarter of a ball diameter of its first position,
+and separate the two landmarks by at least a fifth of a diameter. These
+checks reduce the risk of switching players or duplicating the visible foot.
+A failed retry keeps the initial detection. A 512-pixel retry for two missing
+ankles still ends after one pass, even if it only finds one.
+
+On the 320-frame WebSocket sample above, three frames started with one ankle.
+The retry restored a distinct pair on two frames and added 0.17 ms per frame
+on average across the recording. The same 23 matches and three extra estimates
+remained. This is a small landmark-recovery check. The recordings informed
+the retry settings, and count accuracy on new footage remains unverified.
+
 ## Start and try it
 
 After installing `requirements-lock.txt` and building the frontend:

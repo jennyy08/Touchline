@@ -140,7 +140,7 @@ def test_moving_ball_or_stale_dip_cannot_rearm_stationary_ankle():
         assert not counter.update(frame(t, -.7 if t == .45 else -.9))
 
 
-def test_pose_retry_requires_observed_ball_and_two_missing_ankles(monkeypatch):
+def test_pose_retry_requires_observed_ball_and_missing_ankles(monkeypatch):
     from types import SimpleNamespace
     import numpy as np
     from juggling import live
@@ -172,8 +172,35 @@ def test_pose_retry_requires_observed_ball_and_two_missing_ankles(monkeypatch):
     primary.clear()
     proposals.clear()
     assert analyzer.process(image, .15)['sample']['status'] == 'predicted'
-    assert calls == [None, None]
+    assert calls == [None, 448, None]
     calls.clear()
     proposals.append({'box': [80, 80, 120, 120], 'score': .9})
     live.LiveAnalyzer(None).process(image, 0)
     assert calls == [None]
+
+
+def test_single_ankle_retry_requires_matching_side_and_distinct_pair():
+    from types import SimpleNamespace
+    from juggling.live import LiveAnalyzer
+
+    image = object()
+    primary = {'left_ankle': [100, 80], 'left_knee': [100, 40]}
+    detail = {'left_ankle': [103, 81], 'right_ankle': [117, 95]}
+    calls = []
+
+    def detect(pic, *, size):
+        assert pic is image
+        calls.append(size)
+        return detail, 'detail box'
+
+    analyzer = LiveAnalyzer.__new__(LiveAnalyzer)
+    analyzer.pose = SimpleNamespace(detect_body=detect)
+    assert analyzer._recover_ankles(image, primary, 'original', 40) == (detail, 'detail box')
+    for invalid in [{'right_ankle': [117, 95]}, {'left_ankle': [130, 50], 'right_ankle': [117, 95]},
+                    {'left_ankle': [100, 80], 'right_ankle': [101, 81]}]:
+        detail = invalid
+        assert analyzer._recover_ankles(image, primary, 'original', 40) == (primary, 'original')
+    assert calls == [448] * 4
+    both = dict(primary, right_ankle=[117, 95])
+    assert analyzer._recover_ankles(image, both, 'original', 40) == (both, 'original')
+    assert len(calls) == 4

@@ -1,5 +1,6 @@
 """Per-session live analysis; model wrappers and the counter remain independent."""
 from dataclasses import replace
+from math import dist
 import time
 import cv2
 import numpy as np
@@ -38,6 +39,25 @@ class LiveAnalyzer:
         self.ball.detect(blank)
         self.pose.detect_body(blank)
 
+    def _recover_ankles(self, image, pose, box, diameter):
+        """Retry the current frame once, keeping one complete person detection."""
+        ankles = ('left_ankle', 'right_ankle')
+        visible = [name for name in ankles if name in pose]
+        if len(visible) == 2:
+            return pose, box
+
+        detail, detail_box = self.pose.detect_body(image, size=448 if visible else 512)
+        if not visible:
+            return (detail, detail_box) if any(k in detail for k in ankles) else (pose, box)
+
+        # A cropped or overlapping leg can produce two nearly identical ankle
+        # points. Require a distinct pair and agreement on the visible side.
+        if (all(name in detail for name in ankles)
+                and dist(detail[visible[0]], pose[visible[0]]) <= .25 * diameter
+                and dist(detail['left_ankle'], detail['right_ankle']) >= .2 * diameter):
+            return detail, detail_box
+        return pose, box
+
     def process(self, image, timestamp):
         started = time.perf_counter()
         if self.shape is not None and image.shape != self.shape:
@@ -50,13 +70,8 @@ class LiveAnalyzer:
         if not self.taps:
             self.appearance.accept(timestamp, track)
         pose, box = self.pose.detect_body(image)
-        # Retry only the current frame. Never carry an ankle through an
-        # occlusion or combine landmarks from two different person boxes.
-        if (self.taps and track['status'] == 'observed'
-                and 'left_ankle' not in pose and 'right_ankle' not in pose):
-            detail, detail_box = self.pose.detect_body(image, size=512)
-            if 'left_ankle' in detail or 'right_ankle' in detail:
-                pose, box = detail, detail_box
+        if self.taps and track['status'] == 'observed':
+            pose, box = self._recover_ankles(image, pose, box, track['diameter'])
         if self.schedule.decide(timestamp, track, pose, box):
             pose.update(self.pose.feet.detect(image, box, self.config.landmark_threshold))
             self.feet_runs += 1
