@@ -44,6 +44,20 @@ Mean confirmation delay was 122 ms from estimated approach to server reply.
 This excludes camera encoding and browser rendering. Frame selection depends
 on machine load, so real-time runs can give different counts.
 
+### Overlapping feet
+
+When one shoe covers the other, the returning ankle may stay inside the target.
+After an opposite-foot tap, the counter checks for a short dip followed by a lift
+of at least one fifth of a ball diameter, both in the image and relative to the
+ball. The other ankle must be visibly away from the target. A second observation
+still has to confirm the approach. Missing landmarks interrupt the dip.
+
+On the same two development replays at 200 ms, matches rose from 27 to 30
+on taps1 and from 20 to 22 on taps2. Extra estimates stayed at two and three
+respectively. The separate WebSocket recording above stayed at 17 matches and
+one extra. These comparisons reuse cached observations and the same 150 ms
+matching tolerance. They measure counter changes only.
+
 ## Start and try it
 
 After installing `requirements-lock.txt` and building the frontend:

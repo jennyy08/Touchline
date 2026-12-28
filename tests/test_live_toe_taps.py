@@ -101,3 +101,40 @@ def test_camera_stall_preserves_only_a_continuous_observed_approach(monkeypatch)
     assert run(.25) == 0
     assert run(.17, missing=True) == 0
     assert live.LiveAnalyzer(None).config.prediction_seconds == live.Config().prediction_seconds
+
+
+def overlap():
+    counter = LiveTapCounter()
+    for sample in [frame(0, -.8), frame(.15, -.8), frame(.2, -.8, -.8),
+                   frame(.25, -.8, -.8), frame(.3, -.6, -.8)]:
+        counter.update(sample)
+    assert len(counter.events) == 1
+    return counter
+
+
+def test_short_lift_after_overlap_requires_a_second_observation():
+    counter = overlap()
+    assert not counter.update(frame(.45, -.9))
+    assert counter.update(frame(.5, -.9))[0]['body_part'] == 'left_foot'
+    assert not counter.update(frame(.65, -.9))
+
+
+def test_occlusion_or_missing_departure_cannot_support_a_switch():
+    for gap in [frame(.35, None), frame(.35, -.7, None),
+                frame(.35, -.7, status='predicted'), frame(.35, -.7, segment=1)]:
+        counter = overlap()
+        for sample in [gap, frame(.45, -.9), frame(.5, -.9)]:
+            assert not counter.update(sample)
+    for y, other in [(-.9, -.8), (-.65, 0), (-.9, None)]:
+        counter = overlap()
+        for t in [.45, .5]:
+            assert not counter.update(frame(t, y, other))
+
+
+def test_moving_ball_or_stale_dip_cannot_rearm_stationary_ankle():
+    counter = overlap()
+    for t in [.45, .5]:
+        assert not counter.update(dict(frame(t, -.6), center=[100, 112]))
+    counter = overlap()
+    for t in [.45, .55, .6]:
+        assert not counter.update(frame(t, -.7 if t == .45 else -.9))
