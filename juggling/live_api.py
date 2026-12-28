@@ -63,8 +63,11 @@ def make_router(claim, release, executor, models):
             options = json.loads(start)
             if not isinstance(options,dict) or options.get('type')!='start' or options.get('feet','off') not in ('off','near','all'):
                 raise ValueError('Send a start message with feet off, near or all.')
-            analyzer = await loop.run_in_executor(executor, lambda: LiveAnalyzer(models, options.get('feet','off')))
-            await socket.send_json({'type':'ready','max_width':640,'fps_ceiling':30,'audio':False})
+            drill = options.get('drill', 'juggling')
+            if drill not in ('juggling', 'toe_taps'):
+                raise ValueError('Choose juggling or toe_taps.')
+            analyzer = await loop.run_in_executor(executor, lambda: LiveAnalyzer(models, options.get('feet','off'), drill))
+            await socket.send_json({'type':'ready','drill':drill,'max_width':640,'fps_ceiling':30,'audio':False})
             previous = None
             while True:
                 message = await asyncio.wait_for(socket.receive(), timeout=30)
@@ -81,7 +84,8 @@ def make_router(claim, release, executor, models):
                     if len(text)>128 or json.loads(text) != {'type':'stop'}:
                         raise ValueError('Send a JPEG frame or a stop message.')
                     # Let the final outgoing window expire without inventing frames.
-                    await asyncio.sleep(analyzer.config.velocity_window_seconds)
+                    if drill == 'juggling':
+                        await asyncio.sleep(analyzer.config.velocity_window_seconds)
                     await socket.send_json(analyzer.finish())
                     await socket.close(code=1000)
                     break

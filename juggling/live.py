@@ -9,18 +9,22 @@ from .pose import PoseDetector
 from .tracking import BallTracker
 from .appearance import AppearanceBridge
 from .streaming import StreamingCounter
+from .live_toe_taps import LiveTapCounter
 from .live_settings import FootSchedule, LiveSettings
 
 
 class LiveAnalyzer:
-    def __init__(self, models, feet='off'):
+    def __init__(self, models, feet='off', drill='juggling'):
+        self.taps = drill == 'toe_taps'
+        if self.taps:
+            feet = 'off'
         self.config = replace(Config(), live_vision=True, image_size=320, pose_size=320, audio_enabled=False,
                               foot_model='' if feet == 'off' else Config().foot_model)
         self.ball = BallDetector(models, self.config)
         self.pose = PoseDetector(models, self.config)
         self.tracker = BallTracker(self.config)
         self.appearance = AppearanceBridge(self.config)
-        self.counter = StreamingCounter(self.config)
+        self.counter = LiveTapCounter() if self.taps else StreamingCounter(self.config)
         self.schedule = FootSchedule(LiveSettings(image_size=320, feet=feet))
         self.index = 0
         self.shape = None
@@ -36,9 +40,11 @@ class LiveAnalyzer:
             raise ValueError('Camera dimensions changed. Stop and start a new session.')
         self.shape = image.shape
         proposals = self.tracker.filter_detections(timestamp, self.ball.detect(image))
-        proposals = self.appearance.propose(timestamp, image, proposals)
+        if not self.taps:
+            proposals = self.appearance.propose(timestamp, image, proposals)
         track = self.tracker.update(timestamp, proposals)
-        self.appearance.accept(timestamp, track)
+        if not self.taps:
+            self.appearance.accept(timestamp, track)
         pose, box = self.pose.detect_body(image)
         if self.schedule.decide(timestamp, track, pose, box):
             pose.update(self.pose.feet.detect(image, box, self.config.landmark_threshold))

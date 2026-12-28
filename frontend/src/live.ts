@@ -14,6 +14,21 @@ const start = el<HTMLButtonElement>("live-start");
 const stop = el<HTMLButtonElement>("live-stop");
 const mic = el<HTMLInputElement>("live-mic");
 const evidence = el("live-evidence");
+const drill = el<HTMLSelectElement>("live-drill");
+const taps = new URLSearchParams(location.search).get("drill") === "toe_taps";
+drill.value = taps ? "toe_taps" : "juggling";
+drill.onchange = () => location.assign(drill.value === "toe_taps" ? "/live.html?drill=toe_taps" : "/live.html");
+if (taps) {
+  document.title = "Live toe taps · Touchline";
+  el<HTMLAnchorElement>("upload-drill").href = "/toe-taps.html";
+  el("score-title").textContent = "ESTIMATED TAPS";
+  el("live-tip").textContent = "Face the camera. Keep both legs and the ball in view. Start with both feet on the ground.";
+  el("live-feedback").textContent = "Waiting for a tap";
+  el("live-events").replaceChildren();
+  el("tracking-note").textContent = "Green marks the observed ball. The two dots track your ankles. A tap needs a visible approach over the ball on consecutive frames. Fast switches and overlapping feet can cause misses.";
+  el("sound-option").hidden = el("sound-note").hidden = true;
+  mic.disabled = true;
+}
 let context: AudioContext | null = null;
 let assist: SoundAssist | null = null;
 let micOrigin = 0;
@@ -82,7 +97,7 @@ function fail(message: string) {
 function cleanup() {
   ++generation; // Invalidate permission promises and replies from the old session.
   active = false;
-  closeMic(); assist = null; mic.checked = false; mic.disabled = false;
+  closeMic(); assist = null; mic.checked = false; mic.disabled = taps; drill.disabled = false;
   clearTimeout(timer); clearTimeout(watchdog);
   stream?.getTracks().forEach(t => t.stop());
   stream = null; video.srcObject = null;
@@ -126,7 +141,7 @@ function events(rows: Contact[]) {
     const item = document.createElement("li");
     item.dataset.event = "true";
     item.className = e.status === "counted" ? "live-counted" : "live-review";
-    item.textContent = `${e.time.toFixed(2)}s · ${e.status === "counted" ? "Estimated touch" : "Needs review"} · ${e.reason.replaceAll("_", " ")}`;
+    item.textContent = `${e.time.toFixed(2)}s · ${e.status === "counted" ? (taps ? "Estimated tap" : "Estimated touch") : "Needs review"} · ${taps ? (e.reason.startsWith("left") ? "Left foot" : "Right foot") : e.reason.replaceAll("_", " ")}`;
     list.prepend(item);
     while (list.children.length > 8) list.lastElementChild?.remove();
   }
@@ -141,20 +156,24 @@ function draw(sample: {status: string; box: number[] | null; pose: Record<string
   if (sample.box) { const [x,y,x2,y2] = sample.box; ctx.strokeRect(x,y,x2-x,y2-y); }
   ctx.setLineDash([]); ctx.fillStyle = "#73dfe0";
   for (const [name, [x,y]] of Object.entries(sample.pose)) {
-    if (name.includes("wrist")) continue;
-    ctx.beginPath(); ctx.arc(x,y,3,0,2*Math.PI); ctx.fill();
+    if (taps) {
+      if (!name.endsWith("_ankle")) continue;
+      ctx.fillStyle = name.startsWith("left") ? "#73dfe0" : "#ffae89";
+    } else if (name.includes("wrist")) continue;
+    ctx.beginPath(); ctx.arc(x,y,taps ? 5 : 3,0,2*Math.PI); ctx.fill();
   }
 }
 start.onclick = async () => {
   const token = ++generation;
   socket = null;
-  const sound = mic.checked;
+  const sound = !taps && mic.checked;
+  drill.disabled = true;
   mic.disabled = true;
   start.disabled = true; stop.disabled = false; stopping = false;
   el("live-error").hidden = true;
   score(0);
   el("live-events").replaceChildren();
-  el("live-feedback").textContent = "Waiting for a touch";
+  el("live-feedback").textContent = taps ? "Waiting for a tap" : "Waiting for a touch";
   el("live-state").textContent = sound ? "Requesting camera and microphone access…" : "Requesting camera permission…";
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access needs localhost in a supported browser.");
@@ -187,7 +206,7 @@ start.onclick = async () => {
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/live`);
     socket = ws;
     watchdog = window.setTimeout(() => { fail("Models took too long to load. Check the server."); ws.close(); cleanup(); }, 60000);
-    ws.onopen = () => ws.send(JSON.stringify({type:"start",feet:"off"}));
+    ws.onopen = () => ws.send(JSON.stringify({type:"start",feet:"off",drill:drill.value}));
     ws.onmessage = (message) => {
       if (token !== generation) return;
       const reply = JSON.parse(message.data);
@@ -211,7 +230,11 @@ start.onclick = async () => {
         const additions = !stopping && context && assist
           ? assist.update(reply.sample, reply.new_events, reply.floor_y) : [];
         score(reply.count);
-        el("live-state").textContent = reply.sample.status === "lost" ? "Tracking lost · hidden touches may be missed" : reply.sample.status === "predicted" ? "Ball predicted · waiting for observation" : reply.floor_y === null ? "Finding floor · contacts may need review" : "Ball observed";
+        const ankles = Object.keys(reply.sample.pose).filter(name => name.endsWith("_ankle"));
+        el("live-state").textContent = taps
+          ? reply.sample.status !== "observed" ? "Bring the ball into view"
+            : ankles.length < 2 ? "Keep both feet visible" : "Tracking toe taps"
+          : reply.sample.status === "lost" ? "Tracking lost · hidden touches may be missed" : reply.sample.status === "predicted" ? "Ball predicted · waiting for observation" : reply.floor_y === null ? "Finding floor · contacts may need review" : "Ball observed";
         el("live-metrics").textContent = `${fps.toFixed(1)} processed fps · ${Math.round(now-sentAt)} ms round trip`;
         draw(reply.sample);
         const contacts: Contact[] = [...additions, ...reply.new_events].sort((a, b) => a.time - b.time);
@@ -219,7 +242,9 @@ start.onclick = async () => {
         const latest = contacts.filter(e => e.status === "counted").at(-1);
         if (latest) {
           const delay = Math.round(performance.now() - origin - latest.time * 1000);
-          el("live-feedback").textContent = `Last estimate: ${delay} ms after contact`;
+          el("live-feedback").textContent = taps
+            ? `${latest.reason.startsWith("left") ? "Left" : "Right"} foot · ${delay} ms after approach`
+            : `Last estimate: ${delay} ms after contact`;
         }
         if (stopping) sendStop();
         else timer = window.setTimeout(() => void captureFrame(token), Math.max(0, 1000/30-(now-sentAt)));

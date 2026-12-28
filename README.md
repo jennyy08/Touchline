@@ -1,6 +1,6 @@
 # Touchline — local soccer practice lab
 
-A study-friendly soccer practice prototype with a four-drill library, guided sessions, and experimental video analysis. Upload a clip to inspect estimated juggling touches, toe taps, side-to-side turns, or close-control movement against the video; live webcam counting is available for juggling. Guided-session history stays in your browser and is separate from video analysis. All analysis runs on your computer. No accounts, paid APIs, database, or language-model video service.
+A study-friendly soccer practice prototype with a four-drill library, guided sessions, and experimental video analysis. Upload a clip to inspect estimated juggling touches, toe taps, side-to-side turns, or close-control movement against the video; live webcam counting is available for juggling and toe taps. Guided-session history stays in your browser and is separate from video analysis. All analysis runs on your computer. No accounts, paid APIs, database, or language-model video service.
 
 **This is an inspection tool, not a validated coaching product.** See [the validation report](validation/RESULTS.md) for measured results and failures on the supplied clip.
 
@@ -43,8 +43,16 @@ Ultralytics code and these weights use AGPL-3.0; see [official model documentati
 Open **http://127.0.0.1:8000/live.html**, or choose **Live practice** from the
 upload page. If you start the server on another port, use that port in the URL.
 
+For **live toe taps**, choose **Toe taps** before starting or open
+`/live.html?drill=toe_taps` directly.
+Face the camera with both feet on the ground. Each ankle must move from outside
+the ball-top region into it on two consecutive observations. A hold counts once.
+The camera estimates shoe position from ankles to keep up with the drill. Quick
+switches, occlusion and low frame rates can cause misses. Use the toe-taps upload
+page for detailed shoe tracking. Sound assist is available only for juggling.
+
 1. Click **Start camera** and allow camera access for this localhost page.
-2. Keep the ball and both feet in view. The counter needs observed motion and a
+2. Keep the ball and both feet in view. The juggling counter needs observed motion and a
    floor estimate; hidden contacts may be missed.
 3. Toggle **Show tracking** to switch between the exact last analyzed frame and
    the direct camera preview. This preference is remembered in your browser.
@@ -67,7 +75,7 @@ and replay instructions](validation/live-revision/IMPACTS.md).
 
 The server is **localhost-only, with no authentication**. It accepts one live
 session or upload job at a time. Live uses CPU, 320 ball/body inputs and no
-detailed foot model; uploads retain 640 inputs and detailed feet. Both use the
+detailed foot model; uploads retain 640 inputs and detailed feet. Both juggling paths use the
 same causal visual counter. The webcam profile adds early floor and sparse-frame
 checks. The uploaded-video audio pass uses a separate whole-clip detector.
 
