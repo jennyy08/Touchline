@@ -58,6 +58,31 @@ respectively. The separate WebSocket recording above stayed at 17 matches and
 one extra. These comparisons reuse cached observations and the same 150 ms
 matching tolerance. They measure counter changes only.
 
+### Ankle label reversals and quick releases
+
+A detector can exchange the left and right labels midway through an approach.
+The live counter transfers pending foot state only across consecutive, observed
+frames within 80 ms. Both ankle pairs must be more than a ball diameter apart,
+both labels must jump more than a diameter, and each point must land within
+half a diameter of the opposite point. The foot name follows the confirming
+frame's model label. Missing points, a predicted ball or a new track break
+the association.
+
+A separate release check handles an ankle that dips below the target during
+a suppressed duplicate of the opposite foot's tap. The next approach still
+needs two observations. Holding the foot still cannot rearm it.
+
+| Cached observation set | Matched before → after | Extra before → after |
+| --- | ---: | ---: |
+| taps1 and taps2, fixed frames after pose retries | 52 → 54 of 64 | 5 → 4 |
+| Same recordings, alternate frame sampling | 51 → 52 of 64 | 3 → 3 |
+| Separate recording, 320-frame camera replay | 23 → 23 of 30 | 3 → 3 |
+
+This compares counter logic on stored detections at the same 150 ms matching
+tolerance. The alternate sampling uses the same source recordings. The
+development clips informed the rules, so these runs do not establish accuracy
+on new footage. The event matching checks timing, not anatomical side accuracy.
+
 ### Missing ankles
 
 Live toe taps retries pose inference at 512 pixels when the 320-pixel pass

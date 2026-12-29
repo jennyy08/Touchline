@@ -1,5 +1,7 @@
 """Live toe-tap estimates from ankle approaches relative to the observed ball."""
 from dataclasses import dataclass
+from math import dist
+
 from .toe_taps import ToeTapConfig
 
 
@@ -37,11 +39,34 @@ class LiveTapCounter:
         self.events = []
         self.feet = {}
         self.previous = None
+        self.ankles = None
         self.last_tap = None
+
+    def _follow_switch(self, pose, t, diameter):
+        """Keep a pending approach with the shoe when both pose labels flip."""
+        previous = self.ankles
+        left, right = pose.get('left_ankle'), pose.get('right_ankle')
+        if left is None or right is None:
+            self.ankles = None
+            return
+        self.ankles = t, left, right
+        if not previous or not any(f.armed and f.entry is not None for f in self.feet.values()):
+            return
+        last, old_left, old_right = previous
+        if t - last > self.rules.contact_interruption_seconds:
+            return
+        # Both landmarks must be distinct in both frames. A single jumping
+        # landmark or two fused ankles cannot establish a label reversal.
+        separation = min(dist(left, right), dist(old_left, old_right))
+        direct = min(dist(left, old_left), dist(right, old_right))
+        crossed = max(dist(left, old_right), dist(right, old_left))
+        if separation > diameter and direct > diameter and crossed < .5 * diameter:
+            self.feet['left'], self.feet['right'] = self.feet['right'], self.feet['left']
 
     def update(self, sample):
         t = sample['time']
         if sample['status'] != 'observed' or not sample.get('center') or not sample.get('diameter'):
+            self.ankles = None
             for foot in self.feet.values():
                 foot.interrupt()
             return []
@@ -53,8 +78,10 @@ class LiveTapCounter:
             if (sample.get('segment') != segment or (x-px)**2 + (y-py)**2 > size**2
                     or not c.ball_reacquisition_size_ratio <= d/size <= 1/c.ball_reacquisition_size_ratio):
                 self.feet.clear()
+                self.ankles = None
                 self.last_tap = None
         self.previous = x, y, d, sample.get('segment')
+        self._follow_switch(sample['pose'], t, d)
         events = []
         for side in ('left', 'right'):
             point = sample['pose'].get(side + '_ankle')
@@ -86,7 +113,11 @@ class LiveTapCounter:
                     foot.entry = None
             else:
                 foot.dip = None
-            if outside or (switching and dy > self.lower and not foot.armed):
+            # A duplicate from the last contact can still be pending when
+            # the ankle drops. Treat that drop as a release for the next tap.
+            duplicate = (foot.entry is not None and bool(self.events)
+                         and foot.entry - self.events[-1]['time'] < c.debounce_seconds)
+            if outside or (switching and dy > self.lower and (not foot.armed or duplicate)):
                 foot.entry = None
                 foot.armed = True
                 continue
@@ -105,7 +136,7 @@ class LiveTapCounter:
             # Disarm even a suppressed duplicate so a held foot cannot fire later.
             foot.armed = False
             foot.dip = None
-            if self.events and foot.entry - self.events[-1]['time'] < c.debounce_seconds:
+            if duplicate:
                 continue
             event = dict(time=foot.entry, confirmed_time=t, status='counted',
                          body_part=side+'_foot', reason=side+'_ankle_approach')

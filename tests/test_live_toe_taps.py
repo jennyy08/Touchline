@@ -204,3 +204,48 @@ def test_single_ankle_retry_requires_matching_side_and_distinct_pair():
     both = dict(primary, right_ankle=[117, 95])
     assert analyzer._recover_ankles(image, both, 'original', 40) == (both, 'original')
     assert len(calls) == 4
+
+
+def test_paired_label_flip_confirms_a_single_approach_on_the_original_frames():
+    counter = LiveTapCounter()
+    away = [180, 100]
+    start = frame(.05, -.8)
+    start['pose']['right_ankle'] = away
+    swapped = frame(.1, 0, -.85)
+    swapped['pose']['left_ankle'] = away
+    assert not counter.update(frame(0))
+    assert not counter.update(start)
+    event, = counter.update(swapped)
+    assert (event['time'], event['confirmed_time']) == (.05, .1)
+    assert event['body_part'] == 'right_foot'
+    assert not counter.update(dict(swapped, time=.25))
+    assert not counter.update(dict(swapped, time=.4))
+
+
+def test_label_switch_needs_two_separate_visible_ankles_and_continuous_tracking():
+    for kind in ['missing', 'merged', 'one_jump', 'gap', 'prediction', 'new_track']:
+        counter = LiveTapCounter()
+        counter.update(frame(0))
+        entry = frame(.05, -.8)
+        entry['pose']['right_ankle'] = [180, 100]
+        if kind == 'missing':
+            del entry['pose']['right_ankle']
+        if kind == 'merged':
+            # The right ankle stays just outside the target. If both
+            # landmarks entered, it could legitimately confirm on its own.
+            entry['pose']['left_ankle'] = [100, 78]
+            entry['pose']['right_ankle'] = [101, 83]
+        assert not counter.update(entry)
+        if kind == 'prediction':
+            counter.update(frame(.07, status='predicted'))
+        exit_frame = frame(.18 if kind == 'gap' else .1, 0, -.8, segment=int(kind == 'new_track'))
+        exit_frame['pose']['left_ankle'] = [100 if kind == 'one_jump' else 180, 100]
+        assert not counter.update(exit_frame)
+
+
+def test_suppressed_overlap_can_release_before_the_next_real_switch():
+    counter = LiveTapCounter()
+    for sample in [frame(0), frame(.1, -.8), frame(.15, -.8, -.8),
+                   frame(.25, 0, -.48), frame(.4, 0, -.8), frame(.45, 0, -.8)]:
+        counter.update(sample)
+    assert [e['time'] for e in counter.events] == [.1, .4]
