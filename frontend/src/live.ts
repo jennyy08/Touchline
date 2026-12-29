@@ -1,3 +1,4 @@
+import { countdown, duration, inRound, pace, readScores, saveScore, TapRound, total } from "./tap-challenge";
 import layout from "./live-layout.html?raw";
 import "./style.css";
 import "./live.css";
@@ -72,6 +73,93 @@ function score(visual: number) {
   evidence.textContent = assist ? `${visual} visual · ${extra} sound-assisted` : "Visual evidence only";
 }
 
+const format = el<HTMLSelectElement>("tap-format");
+const timed = () => taps && format.value === "timed";
+const clock = el("tap-clock");
+const result = el("tap-result");
+const board = el("live-count").parentElement!;
+let round: TapRound | null = null;
+let roundTimer = 0, roundCount = 0, timeUp = false;
+
+function showHistory(history = readScores()) {
+  el("tap-best").textContent = history.best === null ? "No personal best yet" : `Best · ${history.best} taps`;
+  const list = el("tap-rounds");
+  list.replaceChildren();
+  for (const row of history.recent) {
+    const li = document.createElement("li");
+    const date = new Date(row.completedAt).toLocaleString(undefined, { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" });
+    li.textContent = `${date} · ${total(row.splits)} taps · ${row.splits.join(" / ")}${row.gaps ? " · Tracking gaps" : ""}`;
+    list.append(li);
+  }
+}
+
+function chooseMode() {
+  el("tap-instructions").hidden = el("tap-history").hidden = !timed();
+  start.textContent = timed() ? "Start challenge ↗" : "Start camera ↗";
+  stop.textContent = timed() ? "Cancel round" : "Stop session";
+  result.hidden = true;
+  board.hidden = false;
+  el("camera-placeholder").hidden = false;
+  el("live-count").textContent = "0";
+  el("live-feedback").textContent = "Waiting for a tap";
+  evidence.textContent = "Visual evidence only";
+  el("live-events").replaceChildren();
+  if (timed()) showHistory();
+}
+if (taps) {
+  el("tap-mode").hidden = false;
+  format.onchange = chooseMode;
+  chooseMode();
+}
+
+function tickRound() {
+  const elapsed = (performance.now() - origin) / 1000 - countdown;
+  if (elapsed >= duration) {
+    timeUp = true;
+    el("tap-time").textContent = "0";
+    el("tap-phase").textContent = "Time’s up";
+    clearInterval(roundTimer);
+    // Let the final in-window approach receive a confirming camera frame.
+    stop.disabled = true;
+    roundTimer = window.setTimeout(endSession, 200);
+    return;
+  }
+  const remaining = Math.ceil(elapsed < 0 ? -elapsed : duration - elapsed);
+  el("tap-time").textContent = elapsed < 0 ? String(remaining) : `0:${String(remaining).padStart(2, "0")}`;
+  el("tap-phase").textContent = elapsed < 0 ? "Get ready" : `Split ${Math.floor(elapsed / 10) + 1} of 3`;
+  const rate = pace(roundCount, elapsed);
+  evidence.textContent = rate === null ? "Get ready" : `${rate} taps/min`;
+}
+
+function finishRound(finished: TapRound, contacts: Contact[]) {
+  const completed = finished.finish(contacts);
+  if (!completed) {
+    fail("Too little camera coverage to save this round. Keep the ball and both feet in view and try again.");
+    return;
+  }
+  const { history, record, saved } = saveScore(completed);
+  const count = total(completed.splits);
+  score(count);
+  board.hidden = el("camera-placeholder").hidden = true;
+  result.hidden = false;
+  el("tap-outcome").textContent = record ? "New personal best" : "30 seconds complete";
+  el("tap-total").textContent = `${count} taps · ${pace(count, duration)} taps/min`;
+  const splits = el("tap-splits");
+  splits.replaceChildren();
+  completed.splits.forEach((value, i) => {
+    const cell = document.createElement("div");
+    const number = document.createElement("strong");
+    number.textContent = String(value);
+    cell.append(`${10*i}–${10*(i+1)}s`, number);
+    splits.append(cell);
+  });
+  el("tap-note").textContent = completed.gaps ? "Tracking gaps may have caused missed taps." : "Estimated from camera tracking";
+  if (saved) showHistory(history);
+  else fail("Couldn’t save this score. Browser storage is unavailable.");
+  start.textContent = "Try again ↗";
+  el("live-state").textContent = "Round complete";
+}
+
 // Rotate buffers so the overlay always uses the exact image sent for analysis.
 let capture = document.createElement("canvas");
 let waiting = document.createElement("canvas");
@@ -101,6 +189,10 @@ function fail(message: string) {
 function cleanup() {
   ++generation; // Invalidate permission promises and replies from the old session.
   active = false;
+  clearInterval(roundTimer);
+  round = null;
+  clock.hidden = true;
+  format.disabled = false;
   closeMic(); assist = null; mic.checked = false; mic.disabled = taps; drill.disabled = false;
   cancelCapture(); clearTimeout(watchdog);
   stream?.getTracks().forEach(t => t.stop());
@@ -208,11 +300,16 @@ function draw(sample: {status: string; box: number[] | null; pose: Record<string
 start.onclick = async () => {
   const token = ++generation;
   socket = null;
+  format.disabled = true;
+  timeUp = false;
+  result.hidden = true;
+  board.hidden = false;
   const sound = !taps && mic.checked;
   drill.disabled = true;
   mic.disabled = true;
   start.disabled = true; stop.disabled = false; stopping = false;
   el("live-error").hidden = true;
+  el("live-metrics").textContent = "";
   score(0);
   el("live-events").replaceChildren();
   el("live-feedback").textContent = taps ? "Waiting for a tap" : "Waiting for a touch";
@@ -264,6 +361,13 @@ start.onclick = async () => {
           score(0);
         }
         view();
+        if (timed() && !stopping) {
+          round = new TapRound();
+          roundCount = 0;
+          clock.hidden = false;
+          tickRound();
+          roundTimer = window.setInterval(tickRound, 100);
+        }
         if (stopping) sendStop(); else watchCamera(token);
       } else if (reply.type === "frame") {
         clearTimeout(watchdog); flight.complete();
@@ -271,8 +375,12 @@ start.onclick = async () => {
         const fps = lastReply ? 1000 / (now-lastReply) : 0; lastReply = now;
         const additions = !stopping && context && assist
           ? assist.update(reply.sample, reply.new_events, reply.floor_y) : [];
-        score(reply.count);
         const ankles = Object.keys(reply.sample.pose).filter(name => name.endsWith("_ankle"));
+        if (round) {
+          round.observe(reply.sample.time, reply.sample.status === "observed" && ankles.length === 2);
+          roundCount += reply.new_events.filter(inRound).length;
+          el("live-count").textContent = String(roundCount);
+        } else score(reply.count);
         el("live-state").textContent = taps
           ? reply.sample.status !== "observed" ? "Bring the ball into view"
             : ankles.length < 2 ? "Keep both feet visible" : "Tracking toe taps"
@@ -280,8 +388,10 @@ start.onclick = async () => {
         el("live-metrics").textContent = `${fps.toFixed(1)} processed fps · ${Math.round(now-sentAt)} ms round trip`;
         draw(reply.sample);
         const contacts: Contact[] = [...additions, ...reply.new_events].sort((a, b) => a.time - b.time);
-        events(contacts);
-        const latest = contacts.filter(e => e.status === "counted").at(-1);
+        if (round) {
+          events(contacts.filter(inRound).map(e => ({ ...e, time: e.time - countdown })));
+        } else events(contacts);
+        const latest = contacts.filter(e => round ? inRound(e) : e.status === "counted").at(-1);
         if (latest) {
           const delay = Math.round(performance.now() - origin - latest.time * 1000);
           el("live-feedback").textContent = taps
@@ -291,8 +401,11 @@ start.onclick = async () => {
         if (stopping) sendStop();
         else sendLatest();
       } else if (reply.type === "stopped") {
-        score(reply.count); events(reply.new_events);
-        el("live-state").textContent = "Session ended"; cleanup();
+        const finished = round;
+        if (!finished) { score(reply.count); events(reply.new_events); }
+        cleanup();
+        if (finished && timeUp) finishRound(finished, reply.events);
+        else if (finished) el("live-state").textContent = "Round canceled";
       } else if (reply.type === "error") { fail(reply.message); ws.close(); cleanup(); }
     };
     ws.onerror = () => { if (token === generation) fail("Could not connect to local analysis. Check that the server is running."); };
@@ -305,12 +418,14 @@ start.onclick = async () => {
     }
   }
 };
-stop.onclick = () => {
+stop.onclick = endSession;
+function endSession() {
+  clearInterval(roundTimer);
   closeMic();
   stopping = true; stop.disabled = true; cancelCapture();
   el("live-state").textContent = "Finishing the last contact…";
   stream?.getTracks().forEach(t=>t.stop());
   if (!socket || socket.readyState !== WebSocket.OPEN) { ++generation; socket?.close(); cleanup(); }
   else if (active && !flight.busy) sendStop();
-};
+}
 window.addEventListener("pagehide", () => { ++generation; socket?.close(); cleanup(); });

@@ -53,6 +53,19 @@ The camera estimates shoe position from ankles to keep up with the drill. Quick
 switches, occlusion and low frame rates can cause misses. Use the toe-taps upload
 page for detailed shoe tracking. Sound assist is available only for juggling.
 
+For a **30-second challenge**, select **Toe taps** and choose **30-second
+challenge** from the mode menu. Click **Start challenge**. The three-second
+countdown begins once the camera and local models are ready. Watch the live
+pace in taps per minute. The scorecard shows each ten-second split and the
+round total. The counter uses the approach time, so a tap just before the
+buzzer can still be confirmed in the next frame.
+
+The browser keeps the last five completed rounds and the personal best
+separately from guided practice. A tracking gap longer than one second flags
+the round and excludes it from personal bests. Canceling early, losing all
+tracking for the entire round or missing the final second of camera coverage
+leaves the history untouched. Switch to **Free practice** to count without a timer.
+
 1. Click **Start camera** and allow camera access for this localhost page.
 2. Keep the ball and both feet in view. The juggling counter needs observed motion and a
    floor estimate; hidden contacts may be missed.

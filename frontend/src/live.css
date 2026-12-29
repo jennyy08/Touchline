@@ -26,3 +26,28 @@
 .live-choice { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
 .live-choice select { font:inherit; color:inherit; background:#182820; padding:8px 16px; border:1px solid #486052; border-radius:8px; }
 .live-controls [hidden] { display:none; }
+
+.drill-options { display:flex; flex-wrap:wrap; column-gap:24px; }
+.drill-options [hidden] { display:none; }
+#tap-instructions, #tap-history small, #tap-note { font-size:13px; line-height:1.5; color:#b4c4b9; }
+#tap-instructions { margin:0 0 16px; }
+#tap-clock { position:absolute; top:20px; left:20px; padding:14px 18px; border-radius:16px; background:#102018e8; text-align:center; }
+#tap-clock span, #tap-outcome { display:block; color:var(--lime); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.12em; }
+#tap-clock strong { display:block; font-size:clamp(32px,5vw,60px); font-variant-numeric:tabular-nums; }
+#tap-result { position:absolute; inset:0; display:grid; gap:14px; align-content:center; justify-items:center; background:#102018; text-align:center; padding:0 12px 34px; }
+#tap-total { font-size:clamp(22px,4vw,40px); }
+#tap-splits { display:grid; width:min(100%,480px); grid-template-columns:repeat(3,1fr); gap:8px; font-size:13px; color:var(--muted); }
+#tap-splits div { border-top:1px solid #49604c; padding:9px 0 0; }
+#tap-splits strong { display:block; color:var(--lime); font-size:30px; margin-top:4px; }
+#tap-history { border-block:1px solid var(--border); margin-bottom:12px; padding:18px 0; }
+#tap-history>div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+#tap-history h2 { font-size:18px; margin:0; }
+#tap-best { font-weight:700; color:var(--lime); }
+#tap-rounds { list-style:none; margin:10px 0; padding:0; font-size:14px; line-height:1.8; font-variant-numeric:tabular-nums; }
+@media(max-width:650px) {
+  #tap-clock { top:8px; left:8px; padding:10px; }
+  #tap-clock span { font-size:10px; }
+  #tap-result { gap:8px; }
+  .drill-options .live-choice { width:100%; justify-content:space-between; }
+  #camera-placeholder { text-align:center; padding:20px; }
+}

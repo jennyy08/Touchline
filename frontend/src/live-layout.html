@@ -1,14 +1,31 @@
 <header><a class="brand" href="/">⌁ TOUCHLINE <span class="brand-detail">LIVE PRACTICE</span></a><a id="upload-drill" href="/juggling.html">Upload a video ↗</a></header>
 <main class="live-main">
   <div class="live-heading"><div><p class="eyebrow">YOUR NEXT TOUCH.</p><h1>Keep it <em>going.</em></h1><p id="live-tip" class="muted">Experimental touch count. Keep the ball and both feet in view.</p></div><span class="local"><i></i> ON THIS COMPUTER</span></div>
-  <label class="live-choice">Drill <select id="live-drill"><option value="juggling">Juggling</option><option value="toe_taps">Toe taps</option></select></label>
+  <div class="drill-options"><label class="live-choice">Drill <select id="live-drill"><option value="juggling">Juggling</option><option value="toe_taps">Toe taps</option></select></label>
+    <label class="live-choice" id="tap-mode" hidden>Mode
+      <select id="tap-format"><option value="free">Free practice</option><option value="timed">30-second challenge</option></select>
+    </label>
+  </div>
+  <p id="tap-instructions" hidden>Get ready for a 3-second countdown. Alternate feet for 30 seconds. Stopping early cancels the round.</p>
   <section class="live-stage">
     <video id="camera" autoplay muted playsinline></video><canvas id="live-overlay" hidden></canvas>
     <div id="camera-placeholder">Start your camera when you’re ready.<small>No video or audio is recorded.</small></div>
     <div class="live-score"><span id="score-title">ESTIMATED TOUCHES</span><strong id="live-count">0</strong><small id="live-evidence">Visual evidence only</small><small id="live-feedback">Waiting for a touch</small></div>
     <div class="live-status"><span id="live-state" role="status">Ready to start</span><span id="view-label">Live preview</span></div>
+    <div id="tap-clock" hidden><span id="tap-phase">Get ready</span><strong id="tap-time">3</strong></div>
+    <div id="tap-result" hidden role="status">
+      <span id="tap-outcome"></span>
+      <strong id="tap-total"></strong>
+      <div id="tap-splits"></div>
+      <small id="tap-note"></small>
+    </div>
   </section>
   <div class="live-controls"><button id="live-start" class="primary">Start camera ↗</button><button id="live-stop" disabled>Stop session</button><label><input id="live-show-overlay" type="checkbox" checked/> Show tracking</label><label id="sound-option"><input id="live-mic" type="checkbox"/> Sound assist (uses microphone)</label><span id="live-metrics">FPS and round-trip delay appear during practice.</span></div>
   <p id="live-error" role="alert" hidden></p>
+  <section id="tap-history" hidden>
+    <div><h2>30-second challenges</h2><span id="tap-best"></span></div>
+    <ol id="tap-rounds"></ol>
+    <small>Last five rounds on this browser. Only scores and dates are saved. Rounds with tracking gaps don’t qualify for a personal best.</small>
+  </section>
   <div class="live-notes"><section><h2>Recent contacts</h2><ol id="live-events"><li class="muted">Estimated and uncertain contacts will appear here.</li></ol></section><section><h2>Know what you’re seeing.</h2><p id="tracking-note">Green: observed ball. Dashed amber: brief prediction, never touch evidence. Missing observations and ambiguous contacts can cause misses.</p><p>Tracking view shows the last analyzed frame so its markings stay aligned. Turn it off for the direct camera preview.</p><p id="sound-note">Optional sound assist checks for a sharp impact during a tracking gap after four visible touches. Only your browser processes the microphone. Other noises can trigger estimates. For a camera-only session, leave the microphone off.</p></section></div>
 </main>
