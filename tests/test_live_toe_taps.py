@@ -249,3 +249,46 @@ def test_suppressed_overlap_can_release_before_the_next_real_switch():
                    frame(.25, 0, -.48), frame(.4, 0, -.8), frame(.45, 0, -.8)]:
         counter.update(sample)
     assert [e['time'] for e in counter.events] == [.1, .4]
+
+
+def held_contact(t, height=-.8, flipped=False, ground=0):
+    sample = frame(t)
+    target, support = ('right', 'left') if flipped else ('left', 'right')
+    sample['pose'][target+'_ankle'] = [100, 100+40*height]
+    sample['pose'][support+'_ankle'] = [180, 100+40*ground]
+    return sample
+
+
+def test_reversed_labels_during_a_hold_do_not_fabricate_a_second_approach():
+    counter = LiveTapCounter()
+    for t in [0, .05, .1, .2, .3, .35, .4, .45, .55]:
+        counter.update(held_contact(t, 0 if t == 0 else -.8, flipped=t == .35))
+    assert [event['time'] for event in counter.events] == [.05]
+    assert counter.events[0]['body_part'] == 'left_foot'
+    assert counter.last_tap == ('left', .1)
+
+
+def test_sustained_label_change_preserves_a_hold_and_allows_a_true_reentry():
+    counter = LiveTapCounter()
+    for t, y in [(0, 0), (.05, -.8), (.1, -.8), (.2, -.8), (.25, -.8),
+                 (.3, -.8), (.4, -.8), (.5, 0), (.6, -.8), (.65, -.8)]:
+        counter.update(held_contact(t, y, flipped=t >= .25))
+    assert [(e['time'], e['body_part']) for e in counter.events] == [
+        (.05, 'left_foot'), (.6, 'right_foot')]
+
+
+def test_ground_reference_prevents_a_small_dip_from_splitting_a_hold():
+    counter = LiveTapCounter()
+    for t, y in [(0, 0), (.05, -.8), (.1, -.8), (.2, -.6), (.3, -.4),
+                 (.4, -.7), (.45, -.7), (.55, 0), (.65, -.8), (.7, -.8)]:
+        counter.update(held_contact(t, y, ground=.2))
+    assert [e['time'] for e in counter.events] == [.05, .65]
+
+
+def test_ground_reference_cannot_expand_entry_or_block_a_full_exit():
+    for height in [.25, 2]:
+        counter = LiveTapCounter()
+        for t, y in [(0, 0), (.05, -.4), (.1, -.4), (.2, -.8), (.25, -.8),
+                     (.35, -.1), (.5, -.8), (.55, -.8)]:
+            counter.update(held_contact(t, y, ground=height))
+        assert [e['time'] for e in counter.events] == [.2, .5]

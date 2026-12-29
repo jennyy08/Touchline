@@ -30,6 +30,7 @@ class LiveTapCounter:
     # The ankle sits above and usually farther out than the shoe tip.
     # Coordinates are relative to the ball center in ball diameters.
     switch_window = .5  # seconds after the opposite foot confirms
+    max_ground_shift = .2  # ball diameters
     radius = .9
     upper = -1.28
     lower = -.53
@@ -43,14 +44,14 @@ class LiveTapCounter:
         self.last_tap = None
 
     def _follow_switch(self, pose, t, diameter):
-        """Keep a pending approach with the shoe when both pose labels flip."""
+        """Keep the approach or held contact with the shoe across a label flip."""
         previous = self.ankles
         left, right = pose.get('left_ankle'), pose.get('right_ankle')
         if left is None or right is None:
             self.ankles = None
             return
         self.ankles = t, left, right
-        if not previous or not any(f.armed and f.entry is not None for f in self.feet.values()):
+        if not previous or len(self.feet) != 2:
             return
         last, old_left, old_right = previous
         if t - last > self.rules.contact_interruption_seconds:
@@ -62,6 +63,11 @@ class LiveTapCounter:
         crossed = max(dist(left, old_right), dist(right, old_left))
         if separation > diameter and direct > diameter and crossed < .5 * diameter:
             self.feet['left'], self.feet['right'] = self.feet['right'], self.feet['left']
+            # Only remap the live switch cue. Already reported events retain
+            # the detector label that was visible when they were confirmed.
+            if self.last_tap:
+                side, confirmed = self.last_tap
+                self.last_tap = ('right' if side == 'left' else 'left', confirmed)
 
     def update(self, sample):
         t = sample['time']
@@ -95,14 +101,21 @@ class LiveTapCounter:
             foot.last_seen = t
             dx, dy = abs(point[0]-x)/d, (point[1]-y)/d
             inside = dx <= self.radius and self.upper <= dy <= self.lower
+            other = sample['pose'].get(('right' if side == 'left' else 'left') + '_ankle')
+            # In a downward camera view the grounded ankle can sit below
+            # the ball center. Keep that perspective offset out of the exit
+            # test until a tap has been confirmed. The entry zone stays fixed.
+            release = self.lower + c.release_margin
+            if (not foot.armed and dx <= self.radius and other is not None
+                    and abs(other[0] - x) > self.radius * d):
+                release += min(self.max_ground_shift, max(0., (other[1] - y) / d))
             outside = (dx > self.radius + c.release_margin or dy < self.upper - c.release_margin
-                       or dy > self.lower + c.release_margin)
+                       or dy > release)
             # During a switch the departing ankle may only briefly drop
             # below the target while the other shoe obscures it. Require a
             # recent confirmed opposite tap before accepting a shallow exit.
             switching = (self.last_tap is not None and self.last_tap[0] != side
                          and t - self.last_tap[1] <= self.switch_window)
-            other = sample['pose'].get(('right' if side == 'left' else 'left') + '_ankle')
             # Overlapping shoes can hide the full exit. Only rearm from a
             # shallow dip if the other ankle is visibly leaving the target.
             if switching and not foot.armed and dx <= self.radius and other is not None:

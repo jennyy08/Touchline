@@ -61,7 +61,7 @@ matching tolerance. They measure counter changes only.
 ### Ankle label reversals and quick releases
 
 A detector can exchange the left and right labels midway through an approach.
-The live counter transfers pending foot state only across consecutive, observed
+The live counter transfers pending and held foot state only across consecutive, observed
 frames within 80 ms. Both ankle pairs must be more than a ball diameter apart,
 both labels must jump more than a diameter, and each point must land within
 half a diameter of the opposite point. The foot name follows the confirming
@@ -82,6 +82,34 @@ This compares counter logic on stored detections at the same 150 ms matching
 tolerance. The alternate sampling uses the same source recordings. The
 development clips informed the rules, so these runs do not establish accuracy
 on new footage. The event matching checks timing, not anatomical side accuracy.
+
+### Preventing repeated estimates during a hold
+
+A paired label flip can transfer an already confirmed shoe onto the model's
+other side. Keep the release state and the last switch cue with that shoe.
+Previously recorded events keep their original labels.
+
+When a held ankle stays over the ball and the other ankle is clearly to
+the side, use the other ankle's height below the ball center to adjust the
+release boundary by at most 0.2 ball diameters. This accounts for a camera
+looking down at the ball. Entry and confirmation still use the same target.
+An actual departure to the floor or off the side can start another approach.
+
+Paired replay on the cached observations above, with one-to-one matching
+within 150 ms, gave the following results.
+
+| Recording | Matched before → after | Extra before → after |
+| --- | ---: | ---: |
+| taps1 | 31 → 31 of 33 | 2 → 0 |
+| taps2 | 23 → 23 of 31 | 2 → 2 |
+| Separate recording | 23 → 23 of 30 | 3 → 3 |
+
+On taps1 the two removed estimates started near 12.57 and 13.04 s.
+Repeating with every second and every third observation retained, at each
+possible starting offset, preserved the matched totals in all 15 comparisons.
+These are sensitivity checks on the same clips. Slower sampling still misses
+fast approaches. The separate recording uses the same excluded interval as
+above. A new camera angle or player may produce different results.
 
 ### Missing ankles
 
