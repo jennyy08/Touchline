@@ -148,6 +148,42 @@ on average across the recording. The same 23 matches and three extra estimates
 remained. This is a small landmark-recovery check. The recordings informed
 the retry settings, and count accuracy on new footage remains unverified.
 
+### Two ankle labels on one shoe
+
+The live pose detector can put both ankle labels on the same shoe even
+when a second shoe is visible. A 512-pixel pose retry runs on that frame
+only when a tap is awaiting confirmation and the points are less than
+0.35 ball diameters apart. The previous observed ankle pair must be within
+80 ms, separated by more than a ball diameter and associated with the same
+ball track. Missing or predicted observations break the association.
+
+The retry supplies a complete current-frame pose only if it separates the
+ankles by more than a diameter and each landmark is within half a diameter
+of its previous same-side position. A failed retry keeps the primary result.
+The counter still requires two contact observations.
+
+For a paired check, decode each recording upright at 640 pixels on the long
+edge and use quality-85 JPEGs with their original timestamps. Save the primary
+pose on frames where this retry replaces it. Replay the observations through
+two fresh live counters, restoring the primary poses in one run. Both counters
+see the same ball detections, frame times and ordinary missing-ankle retries.
+Use the same 150 ms matching tolerance and occlusion exclusion as above.
+
+| All decoded frames | Reviewed | Matched before → after | Extra before → after |
+| --- | ---: | ---: | ---: |
+| taps1 (423 frames) | 33 | 31 → 31 | 2 → 2 |
+| taps2 (414 frames) | 31 | 26 → 27 | 3 → 2 |
+| Separate recording (333 frames) | 30 | 24 → 24 | 3 → 3 |
+
+The extra pass ran once across 1,170 frames. In taps2 the second observation
+at 1.00 s confirmed the approach at 0.967 s. The previous estimate at 1.133 s
+fell outside the tolerance around the approximate 0.95 s label. The score
+total stayed the same. The retry took about 25 ms on the affected frame.
+The same timing correction appeared on a sparser sampling of the same video.
+These are local development replays, with no live scheduling or new players.
+The small change depends on approximate event timing and does not measure
+general accuracy.
+
 ### Browser frame scheduling
 
 The browser encodes the next JPEG while the server analyzes the current frame.

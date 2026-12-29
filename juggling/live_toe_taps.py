@@ -69,6 +69,26 @@ class LiveTapCounter:
                 side, confirmed = self.last_tap
                 self.last_tap = ('right' if side == 'left' else 'left', confirmed)
 
+    def _same_ball(self, sample):
+        if self.previous is None:
+            return False
+        px, py, size, segment = self.previous
+        ratio = self.rules.ball_reacquisition_size_ratio
+        return (sample.get('segment') == segment
+                and dist(sample['center'], (px, py)) <= size
+                and ratio <= sample['diameter'] / size <= 1 / ratio)
+
+    def pending_ankles(self, t, track):
+        """An observed, separated ankle pair awaiting contact confirmation."""
+        if not self.ankles or track['status'] != 'observed' or not self._same_ball(track):
+            return None
+        last, left, right = self.ankles
+        if t - last > self.rules.contact_interruption_seconds or dist(left, right) <= track['diameter']:
+            return None
+        if any(foot.armed and foot.entry is not None for foot in self.feet.values()):
+            return left, right
+        return None
+
     def update(self, sample):
         t = sample['time']
         if sample['status'] != 'observed' or not sample.get('center') or not sample.get('diameter'):
@@ -79,13 +99,10 @@ class LiveTapCounter:
         x, y = sample['center']
         d = sample['diameter']
         c = self.rules
-        if self.previous:
-            px, py, size, segment = self.previous
-            if (sample.get('segment') != segment or (x-px)**2 + (y-py)**2 > size**2
-                    or not c.ball_reacquisition_size_ratio <= d/size <= 1/c.ball_reacquisition_size_ratio):
-                self.feet.clear()
-                self.ankles = None
-                self.last_tap = None
+        if not self._same_ball(sample):
+            self.feet.clear()
+            self.ankles = None
+            self.last_tap = None
         self.previous = x, y, d, sample.get('segment')
         self._follow_switch(sample['pose'], t, d)
         events = []

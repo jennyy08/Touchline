@@ -292,3 +292,71 @@ def test_ground_reference_cannot_expand_entry_or_block_a_full_exit():
                      (.35, -.1), (.5, -.8), (.55, -.8)]:
             counter.update(held_contact(t, y, ground=height))
         assert [e['time'] for e in counter.events] == [.2, .5]
+
+
+def test_merged_ankle_retry_confirms_an_observed_approach_once():
+    from types import SimpleNamespace
+    from juggling.live import LiveAnalyzer
+
+    analyzer = LiveAnalyzer.__new__(LiveAnalyzer)
+    counter = LiveTapCounter()
+    counter.update(held_contact(0, 0))
+    entry = held_contact(.05)
+    assert not counter.update(entry)
+    sample = held_contact(.1)
+    sample['pose'] = {'left_ankle': [150, 100], 'right_ankle': [156, 100]}
+    pending = counter.pending_ankles(.1, sample)
+    assert pending == ([100, 68], [180, 100])
+
+    calls = []
+    detail = {'left_ankle': [102, 70], 'right_ankle': [177, 98]}
+
+    def detect(image, *, size):
+        calls.append(size)
+        return detail, 'second pass'
+
+    analyzer.pose = SimpleNamespace(detect_body=detect)
+    pose, box = analyzer._recover_ankles(None, sample['pose'], 'first pass', 40, pending)
+    assert calls == [512]
+    assert box == 'second pass'
+    event, = counter.update(dict(sample, pose=pose))
+    assert (event['time'], event['confirmed_time']) == (.05, .1)
+    assert counter.pending_ankles(.14, sample) is None
+    assert not counter.update(dict(sample, time=.14, pose=pose))
+
+
+def test_merged_retry_does_not_bridge_lost_evidence_or_replace_distinct_feet():
+    from types import SimpleNamespace
+    from juggling.live import LiveAnalyzer
+
+    counter = LiveTapCounter()
+    counter.update(held_contact(0, 0))
+    assert counter.pending_ankles(.05, frame(.05)) is None
+    counter.update(held_contact(.05))
+    for change in [dict(status='predicted'), dict(segment=1), dict(center=[190, 100]),
+                   dict(diameter=10), dict(time=.18)]:
+        sample = dict(frame(.1), **change)
+        assert counter.pending_ankles(sample['time'], sample) is None
+
+    pending = counter.pending_ankles(.1, frame(.1))
+    analyzer = LiveAnalyzer.__new__(LiveAnalyzer)
+    calls = []
+
+    def detect(image, *, size):
+        calls.append(size)
+        return detail, 'retry'
+
+    analyzer.pose = SimpleNamespace(detect_body=detect)
+    merged = {'left_ankle': [150, 100], 'right_ankle': [152, 100]}
+    for detail in [{}, {'right_ankle': [180, 100]}, merged,
+                   {'left_ankle': [180, 100], 'right_ankle': [100, 68]},
+                   {'left_ankle': [100, 68], 'right_ankle': [250, 100]}]:
+        assert analyzer._recover_ankles(None, merged, 'original', 40, pending) == (merged, 'original')
+    assert calls == [512] * 5
+    distinct = held_contact(.1)['pose']
+    analyzer._recover_ankles(None, distinct, None, 40, pending)
+    analyzer._recover_ankles(None, merged, None, 40)
+    assert len(calls) == 5
+
+    counter.update(frame(.08, None, 0))
+    assert counter.pending_ankles(.1, frame(.1)) is None

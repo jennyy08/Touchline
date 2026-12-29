@@ -39,11 +39,21 @@ class LiveAnalyzer:
         self.ball.detect(blank)
         self.pose.detect_body(blank)
 
-    def _recover_ankles(self, image, pose, box, diameter):
+    def _recover_ankles(self, image, pose, box, diameter, pending=None):
         """Retry the current frame once, keeping one complete person detection."""
         ankles = ('left_ankle', 'right_ankle')
         visible = [name for name in ankles if name in pose]
         if len(visible) == 2:
+            # Two labels can collapse onto one shoe on the confirmation frame.
+            # Spend one extra pass only for a pending, previously distinct pair.
+            if pending is None or dist(pose['left_ankle'], pose['right_ankle']) >= .35 * diameter:
+                return pose, box
+            detail, detail_box = self.pose.detect_body(image, size=512)
+            if (all(name in detail for name in ankles)
+                    and dist(detail['left_ankle'], detail['right_ankle']) > diameter
+                    and all(dist(detail[name], old) < .5 * diameter
+                            for name, old in zip(ankles, pending))):
+                return detail, detail_box
             return pose, box
 
         detail, detail_box = self.pose.detect_body(image, size=448 if visible else 512)
@@ -71,7 +81,8 @@ class LiveAnalyzer:
             self.appearance.accept(timestamp, track)
         pose, box = self.pose.detect_body(image)
         if self.taps and track['status'] == 'observed':
-            pose, box = self._recover_ankles(image, pose, box, track['diameter'])
+            pending = self.counter.pending_ankles(timestamp, track)
+            pose, box = self._recover_ankles(image, pose, box, track['diameter'], pending)
         if self.schedule.decide(timestamp, track, pose, box):
             pose.update(self.pose.feet.detect(image, box, self.config.landmark_threshold))
             self.feet_runs += 1
